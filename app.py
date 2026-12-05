@@ -155,12 +155,8 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
     host = futu_host()
     port = futu_port()
     with st.sidebar.expander(t("sidebar_conn"), expanded=False):
-        if use_mock and not live_opend_enabled():
-            st.caption(t("secrets_mock_banner"))
-        elif not use_mock:
+        if not use_mock:
             st.caption(t("live_mode_banner"))
-        elif use_mock:
-            st.caption(t("secrets_mock_banner"))
         st.text_input(t("opend_host"), value=host, disabled=True)
         st.number_input(t("opend_port"), value=port, disabled=True)
         st.caption(t("connect_ecs_hint"))
@@ -199,9 +195,6 @@ def main():
     st.caption(t("app_caption"))
 
     use_mock, save_snap, buy_ratio, host, port = sidebar_controls()
-
-    if not live_opend_enabled():
-        st.warning(t("cloud_no_opend"))
 
     prev_key = previous_trading_day_key()
     prev_oi = oi_for_date(prev_key) if prev_key else None
