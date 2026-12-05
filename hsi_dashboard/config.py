@@ -46,3 +46,4 @@ def use_mock_default() -> bool:
         return bool(st.secrets.get("USE_MOCK_DATA", False))
     except Exception:
         return False
+
