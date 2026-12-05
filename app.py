@@ -33,7 +33,7 @@ from hsi_dashboard.history_store import (
 from hsi_dashboard.i18n import DEFAULT_LANG, board_label, render_title_and_lang, t
 from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal, timing_hint
 from hsi_dashboard.theory_sidebar import render_theory_sidebar
-from hsi_dashboard.ziwei_grid import render_ziwei_section
+from hsi_dashboard.ziwei_twelve import render_ziwei_section
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
