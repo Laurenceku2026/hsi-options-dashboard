@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import time
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -15,16 +14,11 @@ import streamlit as st
 
 from hsi_dashboard.algorithm import (
     ResonanceResult,
-    attach_oi_delta,
     bullish_bearish_score,
-    compute_oic_columns,
-    detect_resonance,
-    find_walls,
-    label_flow_simple,
     walls_dataframe,
 )
 from hsi_dashboard.config import CONTRACT_MULTIPLIER, futu_host, futu_port, use_mock_default
-from hsi_dashboard.data_fetcher import BoardExpiry, fetch_index_kline, fetch_spot_and_boards
+from hsi_dashboard.data_fetcher import BoardExpiry
 from hsi_dashboard.history_store import (
     oi_for_date,
     previous_trading_day_key,
@@ -32,6 +26,7 @@ from hsi_dashboard.history_store import (
     snapshot_path_display,
 )
 from hsi_dashboard.i18n import DEFAULT_LANG, board_label, render_title_and_lang, t
+from hsi_dashboard.market_pipeline import DashboardData, load_dashboard_data
 from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal, timing_hint
 from hsi_dashboard.theory_sidebar import render_theory_sidebar
 from hsi_dashboard.ziwei_twelve import render_ziwei_section
@@ -39,32 +34,37 @@ from hsi_dashboard.ziwei_twelve import render_ziwei_section
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
 
+_DASHBOARD_KEY = "dashboard_data"
+_DASHBOARD_CTX_KEY = "dashboard_ctx"
+
 st.set_page_config(page_title="恆指期權月度策略看板", layout="wide", page_icon="📊")
 
 
-def init_fetch_session() -> int:
-    """New browser session → new nonce → always fetch live on first paint."""
-    if "fetch_nonce" not in st.session_state:
-        st.session_state.fetch_nonce = time.time_ns()
-    return int(st.session_state.fetch_nonce)
+def _ctx_signature(host: str, port: int, use_mock: bool) -> str:
+    return f"{host}:{port}:mock={use_mock}"
 
 
-@st.cache_data(ttl=0, show_spinner=False)
-def cached_market_bundle(host: str, port: int, use_mock: bool, fetch_nonce: int):
-    return fetch_spot_and_boards(host, port, use_mock=use_mock)
+def refresh_dashboard(host: str, port: int, use_mock: bool, prev_oi: Optional[Dict[str, float]]) -> None:
+    with st.spinner(t("fetching")):
+        st.session_state[_DASHBOARD_KEY] = load_dashboard_data(
+            host, port, use_mock=use_mock, prev_oi=prev_oi
+        )
+        st.session_state[_DASHBOARD_CTX_KEY] = _ctx_signature(host, port, use_mock)
 
 
-@st.cache_data(ttl=0, show_spinner=False)
-def cached_kline(host: str, port: int, use_mock: bool, fetch_nonce: int):
-    return fetch_index_kline(host, port, use_mock=use_mock)
-
-
-def process_chain(df: pd.DataFrame, spot: float, prev_oi: Optional[Dict[str, float]]) -> Tuple[pd.DataFrame, object]:
-    work = attach_oi_delta(df, prev_oi)
-    work = compute_oic_columns(work)
-    work["flow_tag"] = work.apply(label_flow_simple, axis=1)
-    walls = find_walls(work, spot)
-    return work, walls
+def ensure_dashboard(
+    host: str,
+    port: int,
+    use_mock: bool,
+    prev_oi: Optional[Dict[str, float]],
+    *,
+    force: bool = False,
+) -> None:
+    sig = _ctx_signature(host, port, use_mock)
+    stale = st.session_state.get(_DASHBOARD_CTX_KEY) != sig
+    missing = _DASHBOARD_KEY not in st.session_state or st.session_state[_DASHBOARD_KEY] is None
+    if force or missing or stale:
+        refresh_dashboard(host, port, use_mock, prev_oi)
 
 
 def localize_flow_tags(df: pd.DataFrame) -> pd.DataFrame:
@@ -150,15 +150,6 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
     use_mock = st.sidebar.toggle(t("mock_toggle"), value=default_mock)
     host = st.sidebar.text_input(t("opend_host"), futu_host(), disabled=use_mock)
     port = int(st.sidebar.number_input(t("opend_port"), value=futu_port(), min_value=1, max_value=65535, disabled=use_mock))
-    if st.sidebar.button(
-        t("connect_ecs_opend"),
-        type="primary",
-        use_container_width=True,
-        disabled=use_mock,
-        key="btn_connect_opend",
-    ):
-        st.session_state.fetch_nonce = time.time_ns()
-        st.rerun()
     st.sidebar.caption(t("connect_ecs_hint"))
     buy_ratio = st.sidebar.slider(t("buy_ratio"), 0.0, 1.0, 0.5, 0.05)
     save_snap = st.sidebar.checkbox(t("save_snap"), value=True)
@@ -183,44 +174,49 @@ def render_timing(hint: dict) -> None:
         st.write(detail)
 
 
+def show_fetch_status(data: DashboardData, use_mock: bool) -> None:
+    if use_mock:
+        st.sidebar.caption(t("last_fetch_mock", time=data.fetched_at))
+    elif not data.err:
+        st.sidebar.success(t("last_fetch_ok", time=data.fetched_at, endpoint=data.endpoint))
+
+
 def main():
-    fetch_nonce = init_fetch_session()
     render_title_and_lang()
     st.caption(t("app_caption"))
 
     use_mock, save_snap, buy_ratio, host, port = sidebar_controls()
 
-    endpoint = f"{host}:{port}"
-    with st.spinner(t("fetching")):
-        spot, boards, chains, err = cached_market_bundle(host, port, use_mock, fetch_nonce)
-    fetch_time = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M:%S")
-    if use_mock:
-        st.sidebar.caption(t("last_fetch_mock", time=fetch_time))
-    elif not err:
-        st.sidebar.success(t("last_fetch_ok", time=fetch_time, endpoint=endpoint))
-    if err:
-        st.error(t("fetch_fail", err=err))
+    prev_key = previous_trading_day_key()
+    prev_oi = oi_for_date(prev_key) if prev_key else None
+
+    if st.button(t("btn_manual_refresh"), type="primary", key="btn_manual_refresh"):
+        ensure_dashboard(host, port, use_mock, prev_oi, force=True)
+    else:
+        ensure_dashboard(host, port, use_mock, prev_oi, force=False)
+
+    data: DashboardData = st.session_state[_DASHBOARD_KEY]
+    show_fetch_status(data, use_mock)
+
+    if data.err:
+        st.error(t("fetch_fail", err=data.err))
         st.info(t("fetch_hint"))
         return
-    if not chains:
+    if not data.chains:
         st.warning(t("no_chain"))
         return
 
-    prev_key = previous_trading_day_key()
-    prev_oi = oi_for_date(prev_key) if prev_key else None
     if prev_key:
         st.success(t("snap_loaded", day=prev_key))
     else:
         st.info(t("snap_missing"))
 
-    processed: List[pd.DataFrame] = []
-    walls_list = []
-    for raw in chains:
-        df, walls = process_chain(raw, spot, prev_oi)
-        processed.append(df)
-        walls_list.append(walls)
+    spot = data.spot
+    boards = data.boards
+    processed = data.processed
+    walls_list = data.walls_list
+    resonance = data.resonance
 
-    resonance = detect_resonance(walls_list)
     render_metrics(spot, walls_list, resonance)
 
     if resonance.aligned:
@@ -256,7 +252,7 @@ def main():
 
     st.markdown("---")
     st.subheader(t("tech_header"))
-    kline = cached_kline(host, port, use_mock, fetch_nonce)
+    kline = data.kline
     hint = timing_hint(kline, spot, walls_list[0].nearest_support if walls_list else None)
     render_timing(hint)
 

@@ -1,0 +1,92 @@
+"""Fetch Futu data once per refresh, compute OIC/walls, store in session."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Dict, List, Optional
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from hsi_dashboard.algorithm import (
+    ResonanceResult,
+    attach_oi_delta,
+    compute_oic_columns,
+    detect_resonance,
+    find_walls,
+    label_flow_simple,
+)
+from hsi_dashboard.data_fetcher import BoardExpiry, fetch_market_data
+
+
+@dataclass
+class DashboardData:
+    spot: float
+    boards: List[BoardExpiry]
+    chains: List[pd.DataFrame]
+    processed: List[pd.DataFrame]
+    walls_list: list
+    resonance: ResonanceResult
+    kline: pd.DataFrame
+    err: Optional[str]
+    fetched_at: str
+    endpoint: str
+
+
+def _process_chains(
+    chains: List[pd.DataFrame],
+    spot: float,
+    prev_oi: Optional[Dict[str, float]],
+) -> tuple[List[pd.DataFrame], list]:
+    processed: List[pd.DataFrame] = []
+    walls_list = []
+    for raw in chains:
+        work = attach_oi_delta(raw, prev_oi)
+        work = compute_oic_columns(work)
+        work["flow_tag"] = work.apply(label_flow_simple, axis=1)
+        processed.append(work)
+        walls_list.append(find_walls(work, spot))
+    return processed, walls_list
+
+
+def load_dashboard_data(
+    host: str,
+    port: int,
+    *,
+    use_mock: bool,
+    prev_oi: Optional[Dict[str, float]],
+) -> DashboardData:
+    """
+    Single entry: OpenD fetch (one quote_ctx, closed in fetch_market_data) + OIC / walls.
+    """
+    endpoint = f"{host}:{port}"
+    now = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M:%S")
+    spot, boards, chains, kline, err = fetch_market_data(host, port, use_mock=use_mock)
+    if err:
+        return DashboardData(
+            spot=0.0,
+            boards=boards or [],
+            chains=chains or [],
+            processed=[],
+            walls_list=[],
+            resonance=detect_resonance([]),
+            kline=pd.DataFrame(),
+            err=err,
+            fetched_at=now,
+            endpoint=endpoint,
+        )
+    processed, walls_list = _process_chains(chains, spot, prev_oi)
+    resonance = detect_resonance(walls_list)
+    return DashboardData(
+        spot=spot,
+        boards=boards,
+        chains=chains,
+        processed=processed,
+        walls_list=walls_list,
+        resonance=resonance,
+        kline=kline,
+        err=None,
+        fetched_at=now,
+        endpoint=endpoint,
+    )
