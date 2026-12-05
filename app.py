@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -40,16 +41,21 @@ if "lang" not in st.session_state:
 
 st.set_page_config(page_title="恆指期權月度策略看板", layout="wide", page_icon="📊")
 
-CACHE_TTL = 300
+
+def init_fetch_session() -> int:
+    """New browser session → new nonce → always fetch live on first paint."""
+    if "fetch_nonce" not in st.session_state:
+        st.session_state.fetch_nonce = time.time_ns()
+    return int(st.session_state.fetch_nonce)
 
 
-@st.cache_data(ttl=CACHE_TTL, show_spinner=False)
-def cached_market_bundle(host: str, port: int, use_mock: bool):
+@st.cache_data(ttl=0, show_spinner=False)
+def cached_market_bundle(host: str, port: int, use_mock: bool, fetch_nonce: int):
     return fetch_spot_and_boards(host, port, use_mock=use_mock)
 
 
-@st.cache_data(ttl=CACHE_TTL, show_spinner=False)
-def cached_kline(host: str, port: int, use_mock: bool):
+@st.cache_data(ttl=0, show_spinner=False)
+def cached_kline(host: str, port: int, use_mock: bool, fetch_nonce: int):
     return fetch_index_kline(host, port, use_mock=use_mock)
 
 
@@ -144,6 +150,16 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
     use_mock = st.sidebar.toggle(t("mock_toggle"), value=default_mock)
     host = st.sidebar.text_input(t("opend_host"), futu_host(), disabled=use_mock)
     port = int(st.sidebar.number_input(t("opend_port"), value=futu_port(), min_value=1, max_value=65535, disabled=use_mock))
+    if st.sidebar.button(
+        t("connect_ecs_opend"),
+        type="primary",
+        use_container_width=True,
+        disabled=use_mock,
+        key="btn_connect_opend",
+    ):
+        st.session_state.fetch_nonce = time.time_ns()
+        st.rerun()
+    st.sidebar.caption(t("connect_ecs_hint"))
     buy_ratio = st.sidebar.slider(t("buy_ratio"), 0.0, 1.0, 0.5, 0.05)
     save_snap = st.sidebar.checkbox(t("save_snap"), value=True)
     st.sidebar.markdown("---")
@@ -168,13 +184,20 @@ def render_timing(hint: dict) -> None:
 
 
 def main():
+    fetch_nonce = init_fetch_session()
     render_title_and_lang()
     st.caption(t("app_caption"))
 
     use_mock, save_snap, buy_ratio, host, port = sidebar_controls()
 
+    endpoint = f"{host}:{port}"
     with st.spinner(t("fetching")):
-        spot, boards, chains, err = cached_market_bundle(host, port, use_mock)
+        spot, boards, chains, err = cached_market_bundle(host, port, use_mock, fetch_nonce)
+    fetch_time = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M:%S")
+    if use_mock:
+        st.sidebar.caption(t("last_fetch_mock", time=fetch_time))
+    elif not err:
+        st.sidebar.success(t("last_fetch_ok", time=fetch_time, endpoint=endpoint))
     if err:
         st.error(t("fetch_fail", err=err))
         st.info(t("fetch_hint"))
@@ -233,7 +256,7 @@ def main():
 
     st.markdown("---")
     st.subheader(t("tech_header"))
-    kline = cached_kline(host, port, use_mock)
+    kline = cached_kline(host, port, use_mock, fetch_nonce)
     hint = timing_hint(kline, spot, walls_list[0].nearest_support if walls_list else None)
     render_timing(hint)
 
@@ -248,7 +271,8 @@ def main():
 
     now_hk = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M %Z")
     session = t("session_ok") if hk_session_allows_signal() else t("session_wait")
-    st.caption(t("footer", now=now_hk, ttl=CACHE_TTL, session=session))
+    source = t("data_source_mock") if use_mock else t("data_source_live")
+    st.caption(t("footer", now=now_hk, session=session, source=source))
 
     if save_snap and not use_mock:
         all_codes = {}
