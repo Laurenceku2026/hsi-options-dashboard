@@ -121,3 +121,66 @@ def fetch_index_kline(host: str, port: int, *, use_mock: bool = False, count: in
         return data
     finally:
         ctx.close()
+
+
+def fetch_market_data(
+    host: str,
+    port: int,
+    *,
+    use_mock: bool = False,
+    kline_count: int = 150,
+) -> Tuple[float, List[BoardExpiry], List[pd.DataFrame], pd.DataFrame, Optional[str]]:
+    """
+    One OpenQuoteContext session: spot, option chains, daily kline; always closed in ``finally``.
+    """
+    if use_mock:
+        spot = mock_spot()
+        meta_df = mock_expiry_meta()
+        boards = [
+            BoardExpiry(r.strike_time, r.board_label, "MONTH", int(r.option_expiry_date_distance))
+            for r in meta_df.itertuples()
+        ]
+        chains = [mock_chain_for_expiry(b.strike_time, spot) for b in boards]
+        return spot, boards, chains, mock_daily_kline(), None
+
+    from futu import RET_OK, AuType, KLType, OpenQuoteContext
+
+    code = underlying_code()
+    ctx = OpenQuoteContext(host=host, port=port)
+    try:
+        ret, snap = ctx.get_market_snapshot([code])
+        if ret != RET_OK:
+            return 0.0, [], [], pd.DataFrame(), str(snap)
+        spot = float(snap["last_price"].iloc[0])
+
+        ret, exp = ctx.get_option_expiration_date(code)
+        if ret != RET_OK:
+            return spot, [], [], pd.DataFrame(), str(exp)
+
+        boards = pick_three_board_expiries(exp)
+        chains: List[pd.DataFrame] = []
+        for board in boards:
+            ret, chain = ctx.get_option_chain(code, start=board.strike_time, end=board.strike_time)
+            if ret != RET_OK:
+                return spot, boards, chains, pd.DataFrame(), f"{board.strike_time}: {chain}"
+            codes = chain["code"].tolist()
+            snap_parts = []
+            for i in range(0, len(codes), 200):
+                ret, part = ctx.get_market_snapshot(codes[i : i + 200])
+                if ret != RET_OK:
+                    return spot, boards, chains, pd.DataFrame(), str(part)
+                snap_parts.append(part)
+            snap_all = pd.concat(snap_parts, ignore_index=True)
+            chains.append(_normalize_chain_snapshot(chain, snap_all))
+
+        ret, kline, _ = ctx.request_history_kline(
+            code,
+            ktype=KLType.K_DAY,
+            max_count=kline_count,
+            autype=AuType.QFQ,
+        )
+        if ret != RET_OK or kline is None:
+            kline = pd.DataFrame()
+        return spot, boards, chains, kline, None
+    finally:
+        ctx.close()
