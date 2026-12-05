@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import List, Optional, Tuple
+
+import pandas as pd
+
+from .config import underlying_code
+from .mock_data import mock_chain_for_expiry, mock_daily_kline, mock_expiry_meta, mock_spot
+
+
+@dataclass
+class BoardExpiry:
+    strike_time: str
+    label: str
+    expiration_cycle: str
+    days_to_expiry: int
+
+
+def pick_three_board_expiries(exp_df: pd.DataFrame) -> List[BoardExpiry]:
+    future = exp_df[exp_df["option_expiry_date_distance"] > 0].copy()
+    if future.empty:
+        return []
+    monthly = future[future["expiration_cycle"] == "MONTH"]
+    source = monthly if len(monthly) >= 3 else future
+    labels = ["近月", "次月", "季月"]
+    boards: List[BoardExpiry] = []
+    for i in range(min(3, len(source))):
+        row = source.iloc[i]
+        boards.append(
+            BoardExpiry(
+                strike_time=str(row["strike_time"]),
+                label=labels[i],
+                expiration_cycle=str(row.get("expiration_cycle", "")),
+                days_to_expiry=int(row["option_expiry_date_distance"]),
+            )
+        )
+    return boards
+
+
+def _normalize_chain_snapshot(chain: pd.DataFrame, snap: pd.DataFrame) -> pd.DataFrame:
+    merged = chain.merge(snap, on="code", how="left", suffixes=("", "_snap"))
+    oi_col = "option_open_interest" if "option_open_interest" in merged.columns else "open_interest"
+    merged["open_interest"] = pd.to_numeric(merged.get(oi_col), errors="coerce").fillna(0)
+    for col in ("last_price", "prev_close_price", "volume", "turnover"):
+        if col in merged.columns:
+            merged[col] = pd.to_numeric(merged[col], errors="coerce")
+    return merged
+
+
+def fetch_spot_and_boards(
+    host: str,
+    port: int,
+    *,
+    use_mock: bool = False,
+) -> Tuple[float, List[BoardExpiry], List[pd.DataFrame], Optional[str]]:
+    """
+    Returns (spot, board meta, list of chain DataFrames per board, error message).
+    """
+    if use_mock:
+        spot = mock_spot()
+        meta_df = mock_expiry_meta()
+        boards = [
+            BoardExpiry(r.strike_time, r.board_label, "MONTH", int(r.option_expiry_date_distance))
+            for r in meta_df.itertuples()
+        ]
+        chains = [mock_chain_for_expiry(b.strike_time, spot) for b in boards]
+        return spot, boards, chains, None
+
+    from futu import RET_OK, AuType, KLType, OpenQuoteContext
+
+    code = underlying_code()
+    ctx = OpenQuoteContext(host=host, port=port)
+    try:
+        ret, snap = ctx.get_market_snapshot([code])
+        if ret != RET_OK:
+            return 0.0, [], [], str(snap)
+        spot = float(snap["last_price"].iloc[0])
+
+        ret, exp = ctx.get_option_expiration_date(code)
+        if ret != RET_OK:
+            return spot, [], [], str(exp)
+
+        boards = pick_three_board_expiries(exp)
+        chains: List[pd.DataFrame] = []
+        for board in boards:
+            ret, chain = ctx.get_option_chain(code, start=board.strike_time, end=board.strike_time)
+            if ret != RET_OK:
+                return spot, boards, chains, f"{board.strike_time}: {chain}"
+            codes = chain["code"].tolist()
+            snap_parts = []
+            for i in range(0, len(codes), 200):
+                ret, part = ctx.get_market_snapshot(codes[i : i + 200])
+                if ret != RET_OK:
+                    return spot, boards, chains, str(part)
+                snap_parts.append(part)
+            snap_all = pd.concat(snap_parts, ignore_index=True)
+            chains.append(_normalize_chain_snapshot(chain, snap_all))
+        return spot, boards, chains, None
+    finally:
+        ctx.close()
+
+
+def fetch_index_kline(host: str, port: int, *, use_mock: bool = False, count: int = 150) -> pd.DataFrame:
+    if use_mock:
+        return mock_daily_kline()
+
+    from futu import RET_OK, AuType, KLType, OpenQuoteContext
+
+    code = underlying_code()
+    ctx = OpenQuoteContext(host=host, port=port)
+    try:
+        ret, data, _ = ctx.request_history_kline(
+            code,
+            ktype=KLType.K_DAY,
+            max_count=count,
+            autype=AuType.QFQ,
+        )
+        if ret != RET_OK or data is None or data.empty:
+            return pd.DataFrame()
+        return data
+    finally:
+        ctx.close()

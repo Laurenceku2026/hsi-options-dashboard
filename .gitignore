@@ -1,0 +1,11 @@
+.streamlit/secrets.toml
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+data/oi_snapshots.json
+.DS_Store
+~$*
+*.jpg
+*.jpeg
