@@ -87,13 +87,24 @@ def resonance_text(res: ResonanceResult) -> str:
 
 
 HSI_STRIKE_STEP = 50.0
-CHART_STRIKE_RADIUS = 1000.0
-BAR_WIDTH = HSI_STRIKE_STEP * 0.88
+STRIKES_PER_SIDE = 15
+BAR_WIDTH = HSI_STRIKE_STEP * 0.82
 
 
 def _strike_window(df: pd.DataFrame, spot: float) -> pd.DataFrame:
-    lo, hi = spot - CHART_STRIKE_RADIUS, spot + CHART_STRIKE_RADIUS
+    lo, hi = spot - STRIKES_PER_SIDE * HSI_STRIKE_STEP, spot + STRIKES_PER_SIDE * HSI_STRIKE_STEP
     return df[(df["strike_price"] >= lo) & (df["strike_price"] <= hi)].copy()
+
+
+def _chart_x_range(work: pd.DataFrame, spot: float) -> Tuple[float, float]:
+    """Tight x-axis to strikes with data (±1 empty step), like chain viewers ±15 ATM."""
+    pad = HSI_STRIKE_STEP
+    if work.empty:
+        band = STRIKES_PER_SIDE * HSI_STRIKE_STEP
+        return spot - band, spot + band
+    lo = max(work["strike_price"].min() - pad, spot - STRIKES_PER_SIDE * HSI_STRIKE_STEP)
+    hi = min(work["strike_price"].max() + pad, spot + STRIKES_PER_SIDE * HSI_STRIKE_STEP)
+    return float(lo), float(hi)
 
 
 def oic_wall_chart(df: pd.DataFrame, spot: float, title: str) -> go.Figure:
@@ -117,17 +128,17 @@ def oic_wall_chart(df: pd.DataFrame, spot: float, title: str) -> go.Figure:
         width=bar_w,
     )
     fig.add_vline(x=spot, line_dash="dash", line_color="#2c3e50", annotation_text=t("chart_spot"))
-    lo, hi = spot - CHART_STRIKE_RADIUS, spot + CHART_STRIKE_RADIUS
+    lo, hi = _chart_x_range(work, spot)
     fig.update_layout(
         title=title,
         barmode="overlay",
         xaxis_title=t("chart_strike"),
         yaxis_title=t("chart_oic_y"),
         height=420,
-        bargap=0.02,
+        bargap=0.0,
         legend=dict(orientation="h"),
     )
-    fig.update_xaxes(range=[lo, hi])
+    fig.update_xaxes(range=[lo, hi], dtick=HSI_STRIKE_STEP)
     return fig
 
 
@@ -152,9 +163,9 @@ def delta_oi_heatmap(df: pd.DataFrame, spot: float, title: str) -> Tuple[go.Figu
             colorbar=dict(title="ΔOI" if use_delta else "OI"),
         )
     )
-    lo, hi = spot - CHART_STRIKE_RADIUS, spot + CHART_STRIKE_RADIUS
+    lo, hi = _chart_x_range(work, spot)
     fig.update_layout(title=title, xaxis_title=t("chart_strike"), height=300)
-    fig.update_xaxes(range=[lo, hi])
+    fig.update_xaxes(range=[lo, hi], dtick=HSI_STRIKE_STEP)
     return fig, use_delta
 
 
@@ -196,11 +207,10 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
         st.number_input(t("opend_port"), value=port, disabled=True)
         st.caption(t("connect_ecs_hint"))
     buy_ratio = st.sidebar.slider(t("buy_ratio"), 0.0, 1.0, 0.5, 0.05)
-    save_snap = st.sidebar.checkbox(t("save_snap"), value=True)
     st.sidebar.markdown("---")
     render_ziwei_section()
     st.sidebar.caption(t("sidebar_foot", mult=CONTRACT_MULTIPLIER))
-    return use_mock, save_snap, buy_ratio, host, port
+    return use_mock, True, buy_ratio, host, port
 
 
 def render_timing(hint: dict) -> None:
@@ -250,11 +260,6 @@ def main():
         st.warning(t("no_chain"))
         return
 
-    if prev_key:
-        st.success(t("snap_loaded", day=prev_key))
-    else:
-        st.info(t("snap_missing"))
-
     spot = data.spot
     boards = data.boards
     processed = data.processed
@@ -277,6 +282,8 @@ def main():
         with tab:
             left, right = st.columns([2, 1])
             with left:
+                with st.expander(t("oic_how_read_expander"), expanded=False):
+                    st.markdown(t("oic_how_read_body"))
                 st.plotly_chart(
                     oic_wall_chart(df, spot, t("chart_wall_title", board=bl)),
                     use_container_width=True,
@@ -291,6 +298,7 @@ def main():
             if not used_delta:
                 st.caption(t("heatmap_oi_fallback"))
             st.plotly_chart(heat_fig, use_container_width=True)
+            st.caption(t("table_caption"))
             detail = localize_flow_tags(walls_dataframe(df, spot))
             show = detail[detail["open_interest"] > 0].copy()
             st.dataframe(show, use_container_width=True, height=360)

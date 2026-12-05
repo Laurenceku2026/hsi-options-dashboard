@@ -120,7 +120,15 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "data_source_mock": "數據來源：演示數據",
         "no_chain": "未取得期權鏈。",
         "snap_loaded": "已載入 OI 快照：{day}（用於 ΔOI）",
-        "snap_missing": "行情與 OI 已拉取成功；**尚無「昨日 OI 快照」**，故 **ΔOI（較昨日增減）暫為 0**。請勾選側欄「刷新後保存今日 OI 快照」，**明天**再刷新即可看到 ΔOI。",
+        "oic_how_read_expander": "如何看 OIC 期權牆圖",
+        "oic_how_read_body": """
+- **紅色向上**：該行權價 **Call** 持倉金額 **OIC**（OI × 最新價 × 50），越高代表上方 **阻力** 越厚。
+- **綠色向下**：**Put** OIC，越高代表下方 **支撐** 越厚（圖為鏡像，專業看板常這樣對比）。
+- **虛線「現價」**：恆指現位；其 **上方最高 Call 柱** 多為 **Call 牆**，**下方最高 Put 柱** 為 **Put 牆**（右側 Top 列表與頂部指標一致）。
+- **範圍**：現價左右各約 **15 檔**行權價（與常見期權鏈 ±ATM 視窗類似），避免遠價空檔把柱子拉散。
+- **不是預言**：牆表示持倉堆積，價格仍可突破；需結合 ΔOI、技術面與止損。
+""",
+        "table_caption": "下表為上圖與熱力圖的 **同一批合約明細**（可排序）；欄位含行權價、OI、OIC、ΔOI、流向標籤等。",
         "metric_spot": "恆指現價",
         "metric_call_wall": "最近 Call 牆",
         "metric_put_wall": "最近 Put 牆",
@@ -139,7 +147,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "chart_oic_y": "OIC（港元，Put 向下）",
         "chart_heat_title": "{board} ΔOI 熱力",
         "heatmap_section": "熱力圖",
-        "heatmap_oi_fallback": "今日 ΔOI 均為 0，暫改顯示 **未平倉 OI** 分佈（橙色系）；保存快照後次日可見 ΔOI 熱力。",
+        "heatmap_oi_fallback": "今日 ΔOI 尚無昨日對照，暫以 **OI** 著色；翌日刷新後顯示 ΔOI 熱力。",
         "top_call": "**Top 阻力 Call 牆**",
         "top_put": "**Top 支撐 Put 牆**",
         "tech_header": "技術面擇時",
@@ -279,7 +287,15 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "data_source_mock": "Source: demo data",
         "no_chain": "No option chain returned.",
         "snap_loaded": "OI snapshot loaded: {day} (for ΔOI)",
-        "snap_missing": "Quotes and OI loaded; **no yesterday OI snapshot** yet, so **ΔOI is 0**. Enable save snapshot in sidebar; **tomorrow** refresh shows ΔOI.",
+        "oic_how_read_expander": "How to read the OIC wall chart",
+        "oic_how_read_body": """
+- **Red bars up**: Call **OIC** (OI × price × 50) per strike — thicker stacks above spot = **resistance**.
+- **Green bars down**: Put OIC — **support** below spot (mirrored layout, common in pro OI profiles).
+- **Dashed spot line**: current HSI; tallest Call above / Put below align with **Call/Put walls** (metrics + right panel).
+- **Window**: ~**15 strikes** each side of ATM (standard chain focus), so bars are not stretched by empty far strikes.
+- **Not a guarantee**: walls show positioning, not certain stops; use ΔOI, technicals, and stops.
+""",
+        "table_caption": "Table below is the **same contracts** as the charts (sortable): strike, OI, OIC, ΔOI, flow tags, etc.",
         "metric_spot": "HSI spot",
         "metric_call_wall": "Nearest Call wall",
         "metric_put_wall": "Nearest Put wall",
@@ -298,7 +314,7 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "chart_oic_y": "OIC (HKD, Puts downward)",
         "chart_heat_title": "{board} ΔOI heatmap",
         "heatmap_section": "Heatmap",
-        "heatmap_oi_fallback": "ΔOI is all 0 today — showing **open interest** (orange) until a snapshot enables ΔOI.",
+        "heatmap_oi_fallback": "No yesterday ΔOI yet — showing **OI** (orange); refresh tomorrow for ΔOI colors.",
         "top_call": "**Top Call resistance**",
         "top_put": "**Top Put support**",
         "tech_header": "Technical timing",
