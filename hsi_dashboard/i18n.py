@@ -18,14 +18,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
 
 月度恆指期權波段：觀察資金在行權價上的堆積，找出上方 **Call 牆（阻力）**、下方 **Put 牆（支撐）**。區間內偏賣方收租（SP/SC），牆被突破時偏買方順勢（LC/LP）。本頁僅為 **數據看板**，無下單接口。
 
-**2. 架構（數據從哪來）**
-
-- **阿里雲 ECS** 長期運行 **富途 OpenD**（已登入、港股期權 LV2）。
-- **本 App** 以 `futu-api` 連接 OpenD **TCP 埠**（預設 `11111`），拉取恆指 `HK.800000`、期權鏈與快照。
-- **本機調試**：`ssh -L 11111:127.0.0.1:11111` 至雲端，App 連 `127.0.0.1:11111`。
-- **Streamlit Cloud**：進程不在阿里雲上，**預設連不到** 雲上 `127.0.0.1`；要實盤數據須 **同一台 ECS 部署 Streamlit**，或經 VPN/隧道設定 Secrets；否則 `USE_MOCK_DATA = true` 演示。
-
-**3. 核心指標**
+**2. 核心指標**
 
 | 名稱 | 含義 |
 |------|------|
@@ -33,21 +26,21 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
 | **ΔOI** | 今日 OI − 昨日 OI（需日快照；OI 常為 T-1） |
 | **牆** | 現價上方 OIC Top Call / 下方 Top Put |
 
-**4. 主力方向（無逐筆時）**
+**3. 主力方向（無逐筆時）**
 
 - Call：ΔOI>0 價漲 **LC**；ΔOI>0 價跌 **SC**
 - Put：ΔOI>0 價跌 **SP**；ΔOI>0 價漲 **LP**
 - ΔOI<0 → 平倉
 
-**5. 三盤共振**
+**4. 三盤共振**
 
 **近月 / 次月 / 季月** 各算牆位；阻力與支撐中心大致對齊時標 **共振**。
 
-**6. 技術與紫微**
+**5. 技術與紫微**
 
 日 K：RSI、SMA89；**9:15–9:30** 僅觀察。紫微為人工備忘，交叉驗證，非下單依據。
 
-**7. 邊界**
+**6. 邊界**
 
 數據滯後、無逐筆；請自行止損與合規判斷。
 """,
@@ -109,20 +102,13 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "page_title": "HSI Options Monthly Strategy Board",
         "app_title": "HSI Options Monthly Strategy Board",
         "app_caption": "Call/Put walls · tri-expiry resonance · technicals · data only (no trading)",
-        "theory_expander": "📘 Theory & architecture",
+        "theory_expander": "📘 Theory & methodology",
         "theory_body": """
 **1. Purpose**
 
 Monthly HSI options swing view: open interest by strike reveals **Call walls (resistance)** above and **Put walls (support)** below. Range: favor premium selling (SP/SC); breakout: favor directional long options (LC/LP). **Dashboard only** — no order API.
 
-**2. Architecture**
-
-- **Alibaba Cloud ECS** runs **Futu OpenD** (logged in, HK options LV2).
-- This app uses **futu-api** over OpenD **TCP** (default port `11111`) for `HK.800000`, chains, snapshots.
-- **Local dev**: SSH tunnel `ssh -L 11111:127.0.0.1:11111`, then `FUTU_HOST=127.0.0.1`.
-- **Streamlit Cloud**: cannot reach your ECS `127.0.0.1` by default — run Streamlit on the same ECS, or use VPN/tunnel in Secrets; else `USE_MOCK_DATA=true`.
-
-**3. Metrics**
+**2. Metrics**
 
 | Term | Meaning |
 |------|---------|
@@ -130,21 +116,21 @@ Monthly HSI options swing view: open interest by strike reveals **Call walls (re
 | **ΔOI** | Today OI − yesterday (needs daily snapshot; OI often T-1) |
 | **Walls** | Top Call OIC above spot / Top Put below |
 
-**4. Flow tags (no tick data)**
+**3. Flow tags (no tick data)**
 
 - Call: ΔOI>0 & up → **LC**; down → **SC**
 - Put: ΔOI>0 & down → **SP**; up → **LP**
 - ΔOI<0 → Close
 
-**5. Tri-board resonance**
+**4. Tri-board resonance**
 
 Near / next / quarter month walls aligned → **resonance** flag.
 
-**6. Technicals & Zi Wei**
+**5. Technicals & Zi Wei**
 
 Daily RSI, SMA89; **9:15–9:30** HK open: observe only. Zi Wei notes are manual cross-check, not signals.
 
-**7. Limits**
+**6. Limits**
 
 Lagged OI, no ticks; use your own risk controls.
 """,
