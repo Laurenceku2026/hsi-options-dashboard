@@ -86,12 +86,37 @@ def resonance_text(res: ResonanceResult) -> str:
     return t(res.message_key)
 
 
+def _strike_bar_width(strikes: pd.Series) -> float:
+    if strikes is None or len(strikes) < 2:
+        return 42.0
+    step = float(strikes.sort_values().diff().dropna().median())
+    if step <= 0 or step != step:
+        step = 50.0
+    return step * 0.9
+
+
 def oic_wall_chart(df: pd.DataFrame, spot: float, title: str) -> go.Figure:
-    calls = df[df["option_type"] == "CALL"]
-    puts = df[df["option_type"] == "PUT"]
+    margin = 1400
+    work = df[(df["open_interest"] > 0) & df["oic_hkd"].notna()].copy()
+    work = work[(work["strike_price"] >= spot - margin) & (work["strike_price"] <= spot + margin)]
+    calls = work[work["option_type"] == "CALL"]
+    puts = work[work["option_type"] == "PUT"]
+    bar_w = _strike_bar_width(work["strike_price"])
     fig = go.Figure()
-    fig.add_bar(x=calls["strike_price"], y=calls["oic_hkd"], name="Call OIC", marker_color="#e74c3c")
-    fig.add_bar(x=puts["strike_price"], y=-puts["oic_hkd"], name="Put OIC", marker_color="#27ae60")
+    fig.add_bar(
+        x=calls["strike_price"],
+        y=calls["oic_hkd"],
+        name="Call OIC",
+        marker_color="#e74c3c",
+        width=bar_w,
+    )
+    fig.add_bar(
+        x=puts["strike_price"],
+        y=-puts["oic_hkd"],
+        name="Put OIC",
+        marker_color="#27ae60",
+        width=bar_w,
+    )
     fig.add_vline(x=spot, line_dash="dash", line_color="#2c3e50", annotation_text=t("chart_spot"))
     fig.update_layout(
         title=title,
@@ -99,6 +124,7 @@ def oic_wall_chart(df: pd.DataFrame, spot: float, title: str) -> go.Figure:
         xaxis_title=t("chart_strike"),
         yaxis_title=t("chart_oic_y"),
         height=420,
+        bargap=0.05,
         legend=dict(orientation="h"),
     )
     return fig
