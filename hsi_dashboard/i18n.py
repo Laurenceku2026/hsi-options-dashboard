@@ -50,52 +50,56 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "opend_port": "OpenD Port",
         "buy_ratio": "主動買佔比 r（無逐筆時假設）",
         "save_snap": "刷新後保存今日 OI 快照",
-        "ziwei_header": "紫微斗數 · 九宮標注",
+        "ziwei_header": "紫微斗數 · 十二宮",
         "ziwei_placeholder": "例：12/5 行權 22000 LP 觀察",
         "ziwei_help": "備忘（日期 ↔ 行權價 ↔ 操作）",
         "ziwei_how_expander": "紫微如何配合期權",
         "ziwei_how_body": """
 **紫微斗數在做什麼（簡要）**
 
-以命盤 **十二宮**、**大限流年流日** 與 **四化** 看「時間氣場」，補足 OI/資金看不到的盲點（例如大戶壓盤節奏）。**完整排盤需生辰**，本看板 **不自動排盤**，只用九宮做 **當日手動標注**。
+命盤由 **十二宮** 圍繞而成，再配合 **大限 / 流年 / 流日** 與 **四化** 看時機。**完整排盤需生辰**；本看板 **不自動排盤**，僅用手標 **十二宮 + 中心流日** 做交叉驗證。
 
 **數字別搞錯（你文檔中的口徑）**
 
 - 命盤上的 **4–13、14–23…** 是 **十年大限年齡**，不是行權價。
 - **22xxx / 21xxx** 才是期權合約代碼；行權價請寫實際點數（如 22000）。
 
-**九宮格怎麼配合期權**
+**十二宮與恆指期權**
 
-洛書九宮 **4–9–2 / 3–5–7 / 8–1–6** 作「方位 + 角色」備忘，與主畫面 **Call/Put 牆、三盤共振** 交叉驗證：
+| 宮 | 期權常對應視角 |
+|----|----------------|
+| **命宮** | 當日整體格局 |
+| **財帛** | 資金、權利金盈虧 |
+| **官祿** | 趨勢強弱 |
+| **遷移** | 恒指外圍波動 |
+| **僕役** | 大戶 / 對手氣氛 |
+| **疾厄** | 波動與壓力 |
+| **田宅** | 持倉、區間盤 |
+| **福德** | 心態、是否加碼 |
 
-| 位置 | 可對應期權視角 |
-|------|----------------|
-| **上排 4·9·2** | 上方壓力 / Call 牆區間 |
-| **下排 8·1·6** | 下方支撐 / Put 牆區間 |
-| **中 5** | 當日恆指核心區間 |
-| **震 3 / 兌 7** | 早段上攻 vs 尾段收斂 |
-
-每格標 **吉 / 凶 / 觀望**：若技術面貼 Put 牆 + OI 共振為多，而流日窗格亦偏吉 → **加重信心**；若凶 → **只做觀察、縮倉**。仍以技術止損為準，避免事後歸因。
-
-**共振（紫微 × 市場）**
-
-市場方向（牆位/ΔOI/共振）與你標的 **流日時間窗** 同向 → 側欄心裡記「紫微共振」；不一致 → 降權、不下單。
+與 **Call/Put 牆、三盤共振** 並看：技術多 + 財帛/官祿/遷移標吉 → 上調信心；疾厄凶或反向 → 觀望。**盤面為示範布局（命宮在午）**，你的命盤會旋轉，請以自行排盤為準按宮名標注。
 """,
-        "ziwei_grid_caption": "洛書九宮（手標當日吉凶，非自動命盤）",
+        "ziwei_face_caption": "十二宮盤面（手標吉凶；中心填流日）",
+        "ziwei_center_label": "流日",
+        "ziwei_center_help": "流日 / 四化備忘",
+        "ziwei_center_placeholder": "例：流日在財帛、化忌",
         "ziwei_mood_neutral": "—",
         "ziwei_mood_good": "吉",
         "ziwei_mood_bad": "凶",
         "ziwei_mood_wait": "觀望",
-        "ziwei_cell_mood": "宮位 {num}",
-        "palace_4": "巽",
-        "palace_9": "離",
-        "palace_2": "坤",
-        "palace_3": "震",
-        "palace_5": "中宮",
-        "palace_7": "兌",
-        "palace_8": "艮",
-        "palace_1": "坎",
-        "palace_6": "乾",
+        "ziwei_palace_mood": "{palace}",
+        "palace_short_ming": "命宮",
+        "palace_short_siblings": "兄弟",
+        "palace_short_spouse": "夫妻",
+        "palace_short_children": "子女",
+        "palace_short_wealth": "財帛",
+        "palace_short_health": "疾厄",
+        "palace_short_travel": "遷移",
+        "palace_short_friends": "僕役",
+        "palace_short_career": "官祿",
+        "palace_short_property": "田宅",
+        "palace_short_fortune": "福德",
+        "palace_short_parents": "父母",
         "ziwei_disclaimer": "僅供交叉驗證，非買賣信號；注意確認偏誤。",
         "sidebar_foot": "合約乘數 {mult}；OI 為 T-1 披露。",
         "fetching": "拉取行情與期權鏈…",
@@ -184,52 +188,62 @@ Lagged OI, no ticks; use your own risk controls.
         "opend_port": "OpenD Port",
         "buy_ratio": "Active-buy ratio r (if no ticks)",
         "save_snap": "Save today’s OI snapshot after refresh",
-        "ziwei_header": "Zi Wei · 9-grid notes",
+        "ziwei_header": "Zi Wei · twelve palaces",
         "ziwei_placeholder": "e.g. 12/5 strike 22000 LP watch",
         "ziwei_help": "Memo (date ↔ strike ↔ action)",
         "ziwei_how_expander": "Zi Wei with options",
         "ziwei_how_body": """
-**What Zi Wei does (short)**
+**Zi Wei in brief**
 
-Twelve palaces, luck cycles, daily stars, and mutations describe **timing mood** — gaps OI cannot show. Full charts need birth data; **this app does not auto-chart**. The 9-grid is **manual tags only**.
+Twelve palaces, luck cycles, daily layers, and four mutations (Lu/Quan/Ke/Ji) frame **timing**. Birth data is required for a real chart; **this app does not auto-chart** — only **manual tags** on a fixed layout (center = daily / mutations note).
 
 **Numbers**
 
-- **4–13, 14–23…** on a chart = **10-year age cycles**, not strikes.
-- **22xxx** = option codes; write real strikes (e.g. 22000).
+- **4–13, 14–23…** = 10-year age cycles, not strikes.
+- **22xxx** = contract codes; strikes like 22000.
 
-**9-grid ↔ options**
+**Palaces ↔ options (cross-check)**
 
-Luo Shu layout **4–9–2 / 3–5–7 / 8–1–6** with main **Call/Put walls & resonance**:
+| Palace | Options lens |
+|--------|----------------|
+| Life | Day’s overall regime |
+| Wealth | Cash flow, P/L |
+| Career | Trend strength |
+| Travel | External vol, index swings |
+| Friends | Counterparty / “big hands” |
+| Health | Stress, gap risk |
+| Property | Holding / range trade |
+| Spouse / Children | Band tactics, legs |
+| Fortune | Mindset, sizing |
+| Parents / Siblings | News, alignment |
 
-| Row | Options lens |
-|-----|----------------|
-| Top 4·9·2 | Upside pressure / Call wall zone |
-| Bottom 8·1·6 | Support / Put wall zone |
-| Center 5 | Today’s HSI core range |
-| 3 / 7 | Open push vs late session |
+With **Call/Put walls & OI resonance**: technical long + Wealth/Career/Travel “good” → slightly higher conviction; Health “bad” or conflict → wait. Stops stay price-based.
 
-Tag each cell **good / bad / wait**. Align with walls + OI resonance → raise confidence; conflict → observe only. Always use technical stops.
+**Layout**
 
-**Resonance**
-
-Market bias matches your tagged day window → mental “Zi Wei resonance”; else down-weight.
+Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates — tag by palace name for today.
 """,
-        "ziwei_grid_caption": "Luo Shu 9-grid (manual; not auto chart)",
+        "ziwei_face_caption": "Twelve palaces (tag mood; center = daily note)",
+        "ziwei_center_label": "Daily",
+        "ziwei_center_help": "Daily / mutations",
+        "ziwei_center_placeholder": "e.g. wealth palace, Ji",
         "ziwei_mood_neutral": "—",
         "ziwei_mood_good": "Good",
         "ziwei_mood_bad": "Bad",
         "ziwei_mood_wait": "Wait",
-        "ziwei_cell_mood": "Cell {num}",
-        "palace_4": "Xun",
-        "palace_9": "Li",
-        "palace_2": "Kun",
-        "palace_3": "Zhen",
-        "palace_5": "Center",
-        "palace_7": "Dui",
-        "palace_8": "Gen",
-        "palace_1": "Kan",
-        "palace_6": "Qian",
+        "ziwei_palace_mood": "{palace}",
+        "palace_short_ming": "Life",
+        "palace_short_siblings": "Siblings",
+        "palace_short_spouse": "Spouse",
+        "palace_short_children": "Children",
+        "palace_short_wealth": "Wealth",
+        "palace_short_health": "Health",
+        "palace_short_travel": "Travel",
+        "palace_short_friends": "Friends",
+        "palace_short_career": "Career",
+        "palace_short_property": "Property",
+        "palace_short_fortune": "Fortune",
+        "palace_short_parents": "Parents",
         "ziwei_disclaimer": "Cross-check only, not trade signals.",
         "sidebar_foot": "Contract multiplier {mult}; OI is T-1.",
         "fetching": "Loading quotes and option chains…",
