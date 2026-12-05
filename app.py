@@ -145,12 +145,15 @@ def render_metrics(spot: float, walls_list: List, resonance: ResonanceResult):
 def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
     render_theory_sidebar()
     st.sidebar.markdown("---")
-    st.sidebar.header(t("sidebar_conn"))
-    default_mock = use_mock_default()
-    use_mock = st.sidebar.toggle(t("mock_toggle"), value=default_mock)
-    host = st.sidebar.text_input(t("opend_host"), futu_host(), disabled=use_mock)
-    port = int(st.sidebar.number_input(t("opend_port"), value=futu_port(), min_value=1, max_value=65535, disabled=use_mock))
-    st.sidebar.caption(t("connect_ecs_hint"))
+    use_mock = use_mock_default()
+    host = futu_host()
+    port = futu_port()
+    with st.sidebar.expander(t("sidebar_conn"), expanded=False):
+        if use_mock:
+            st.caption(t("secrets_mock_banner"))
+        st.text_input(t("opend_host"), value=host, disabled=True)
+        st.number_input(t("opend_port"), value=port, disabled=True)
+        st.caption(t("connect_ecs_hint"))
     buy_ratio = st.sidebar.slider(t("buy_ratio"), 0.0, 1.0, 0.5, 0.05)
     save_snap = st.sidebar.checkbox(t("save_snap"), value=True)
     st.sidebar.markdown("---")
@@ -270,12 +273,13 @@ def main():
     source = t("data_source_mock") if use_mock else t("data_source_live")
     st.caption(t("footer", now=now_hk, session=session, source=source))
 
-    if save_snap and not use_mock:
+    if save_snap and not use_mock and st.session_state.get("last_snap_nonce") != data.fetched_at:
         all_codes = {}
         for df in processed:
             for _, row in df.iterrows():
                 all_codes[row["code"]] = float(row["open_interest"])
         key = save_today_snapshot(all_codes)
+        st.session_state.last_snap_nonce = data.fetched_at
         st.sidebar.success(t("snap_saved", day=key, path=snapshot_path_display()))
 
 

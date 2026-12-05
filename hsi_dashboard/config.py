@@ -47,3 +47,12 @@ def use_mock_default() -> bool:
     except Exception:
         return False
 
+
+def opend_connect_timeout() -> int:
+    try:
+        import streamlit as st
+
+        return int(st.secrets.get("OPEND_CONNECT_TIMEOUT", 45))
+    except Exception:
+        return int(os.environ.get("OPEND_CONNECT_TIMEOUT", 45))
+

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from hsi_dashboard.config import opend_connect_timeout
 from hsi_dashboard.algorithm import (
     ResonanceResult,
     attach_oi_delta,
@@ -18,6 +20,7 @@ from hsi_dashboard.algorithm import (
     label_flow_simple,
 )
 from hsi_dashboard.data_fetcher import BoardExpiry, fetch_market_data
+from hsi_dashboard.i18n import t
 
 
 @dataclass
@@ -50,6 +53,28 @@ def _process_chains(
     return processed, walls_list
 
 
+def _fetch_market_timed(
+    host: str,
+    port: int,
+    use_mock: bool,
+) -> Tuple[float, List[BoardExpiry], List[pd.DataFrame], pd.DataFrame, Optional[str]]:
+    if use_mock:
+        return fetch_market_data(host, port, use_mock=True)
+    timeout = opend_connect_timeout()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(fetch_market_data, host, port, use_mock=False)
+        try:
+            return future.result(timeout=timeout)
+        except FuturesTimeout:
+            return (
+                0.0,
+                [],
+                [],
+                pd.DataFrame(),
+                t("fetch_timeout", host=host, port=port, seconds=timeout),
+            )
+
+
 def load_dashboard_data(
     host: str,
     port: int,
@@ -62,7 +87,7 @@ def load_dashboard_data(
     """
     endpoint = f"{host}:{port}"
     now = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M:%S")
-    spot, boards, chains, kline, err = fetch_market_data(host, port, use_mock=use_mock)
+    spot, boards, chains, kline, err = _fetch_market_timed(host, port, use_mock)
     if err:
         return DashboardData(
             spot=0.0,
