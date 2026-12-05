@@ -33,6 +33,7 @@ from hsi_dashboard.history_store import (
 from hsi_dashboard.i18n import DEFAULT_LANG, board_label, render_title_and_lang, t
 from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal, timing_hint
 from hsi_dashboard.theory_sidebar import render_theory_sidebar
+from hsi_dashboard.ziwei_grid import render_ziwei_section
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
@@ -146,13 +147,7 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
     buy_ratio = st.sidebar.slider(t("buy_ratio"), 0.0, 1.0, 0.5, 0.05)
     save_snap = st.sidebar.checkbox(t("save_snap"), value=True)
     st.sidebar.markdown("---")
-    st.sidebar.subheader(t("ziwei_header"))
-    st.sidebar.text_area(
-        t("ziwei_help"),
-        height=120,
-        placeholder=t("ziwei_placeholder"),
-        key="ziwei_notes",
-    )
+    render_ziwei_section()
     st.sidebar.caption(t("sidebar_foot", mult=CONTRACT_MULTIPLIER))
     return use_mock, save_snap, buy_ratio, host, port
 

@@ -50,9 +50,53 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "opend_port": "OpenD Port",
         "buy_ratio": "主動買佔比 r（無逐筆時假設）",
         "save_snap": "刷新後保存今日 OI 快照",
-        "ziwei_header": "紫微流日備忘",
-        "ziwei_placeholder": "日期 / 行權價 / 操作…",
-        "ziwei_help": "手動記錄（僅供交叉驗證）",
+        "ziwei_header": "紫微斗數 · 九宮標注",
+        "ziwei_placeholder": "例：12/5 行權 22000 LP 觀察",
+        "ziwei_help": "備忘（日期 ↔ 行權價 ↔ 操作）",
+        "ziwei_how_expander": "紫微如何配合期權",
+        "ziwei_how_body": """
+**紫微斗數在做什麼（簡要）**
+
+以命盤 **十二宮**、**大限流年流日** 與 **四化** 看「時間氣場」，補足 OI/資金看不到的盲點（例如大戶壓盤節奏）。**完整排盤需生辰**，本看板 **不自動排盤**，只用九宮做 **當日手動標注**。
+
+**數字別搞錯（你文檔中的口徑）**
+
+- 命盤上的 **4–13、14–23…** 是 **十年大限年齡**，不是行權價。
+- **22xxx / 21xxx** 才是期權合約代碼；行權價請寫實際點數（如 22000）。
+
+**九宮格怎麼配合期權**
+
+洛書九宮 **4–9–2 / 3–5–7 / 8–1–6** 作「方位 + 角色」備忘，與主畫面 **Call/Put 牆、三盤共振** 交叉驗證：
+
+| 位置 | 可對應期權視角 |
+|------|----------------|
+| **上排 4·9·2** | 上方壓力 / Call 牆區間 |
+| **下排 8·1·6** | 下方支撐 / Put 牆區間 |
+| **中 5** | 當日恆指核心區間 |
+| **震 3 / 兌 7** | 早段上攻 vs 尾段收斂 |
+
+每格標 **吉 / 凶 / 觀望**：若技術面貼 Put 牆 + OI 共振為多，而流日窗格亦偏吉 → **加重信心**；若凶 → **只做觀察、縮倉**。仍以技術止損為準，避免事後歸因。
+
+**共振（紫微 × 市場）**
+
+市場方向（牆位/ΔOI/共振）與你標的 **流日時間窗** 同向 → 側欄心裡記「紫微共振」；不一致 → 降權、不下單。
+""",
+        "ziwei_grid_caption": "洛書九宮（手標當日吉凶，非自動命盤）",
+        "ziwei_mood_neutral": "—",
+        "ziwei_mood_good": "吉",
+        "ziwei_mood_bad": "凶",
+        "ziwei_mood_wait": "觀望",
+        "ziwei_cell_mood": "宮位 {num}",
+        "palace_4": "巽",
+        "palace_9": "離",
+        "palace_2": "坤",
+        "palace_3": "震",
+        "palace_5": "中宮",
+        "palace_7": "兌",
+        "palace_8": "艮",
+        "palace_1": "坎",
+        "palace_6": "乾",
+        "ziwei_disclaimer": "僅供交叉驗證，非買賣信號；注意確認偏誤。",
         "sidebar_foot": "合約乘數 {mult}；OI 為 T-1 披露。",
         "fetching": "拉取行情與期權鏈…",
         "fetch_fail": "數據獲取失敗：{err}",
@@ -140,9 +184,53 @@ Lagged OI, no ticks; use your own risk controls.
         "opend_port": "OpenD Port",
         "buy_ratio": "Active-buy ratio r (if no ticks)",
         "save_snap": "Save today’s OI snapshot after refresh",
-        "ziwei_header": "Zi Wei daily notes",
-        "ziwei_placeholder": "Date / strike / action…",
-        "ziwei_help": "Manual notes (cross-check only)",
+        "ziwei_header": "Zi Wei · 9-grid notes",
+        "ziwei_placeholder": "e.g. 12/5 strike 22000 LP watch",
+        "ziwei_help": "Memo (date ↔ strike ↔ action)",
+        "ziwei_how_expander": "Zi Wei with options",
+        "ziwei_how_body": """
+**What Zi Wei does (short)**
+
+Twelve palaces, luck cycles, daily stars, and mutations describe **timing mood** — gaps OI cannot show. Full charts need birth data; **this app does not auto-chart**. The 9-grid is **manual tags only**.
+
+**Numbers**
+
+- **4–13, 14–23…** on a chart = **10-year age cycles**, not strikes.
+- **22xxx** = option codes; write real strikes (e.g. 22000).
+
+**9-grid ↔ options**
+
+Luo Shu layout **4–9–2 / 3–5–7 / 8–1–6** with main **Call/Put walls & resonance**:
+
+| Row | Options lens |
+|-----|----------------|
+| Top 4·9·2 | Upside pressure / Call wall zone |
+| Bottom 8·1·6 | Support / Put wall zone |
+| Center 5 | Today’s HSI core range |
+| 3 / 7 | Open push vs late session |
+
+Tag each cell **good / bad / wait**. Align with walls + OI resonance → raise confidence; conflict → observe only. Always use technical stops.
+
+**Resonance**
+
+Market bias matches your tagged day window → mental “Zi Wei resonance”; else down-weight.
+""",
+        "ziwei_grid_caption": "Luo Shu 9-grid (manual; not auto chart)",
+        "ziwei_mood_neutral": "—",
+        "ziwei_mood_good": "Good",
+        "ziwei_mood_bad": "Bad",
+        "ziwei_mood_wait": "Wait",
+        "ziwei_cell_mood": "Cell {num}",
+        "palace_4": "Xun",
+        "palace_9": "Li",
+        "palace_2": "Kun",
+        "palace_3": "Zhen",
+        "palace_5": "Center",
+        "palace_7": "Dui",
+        "palace_8": "Gen",
+        "palace_1": "Kan",
+        "palace_6": "Qian",
+        "ziwei_disclaimer": "Cross-check only, not trade signals.",
         "sidebar_foot": "Contract multiplier {mult}; OI is T-1.",
         "fetching": "Loading quotes and option chains…",
         "fetch_fail": "Failed to load data: {err}",
