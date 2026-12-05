@@ -86,22 +86,21 @@ def resonance_text(res: ResonanceResult) -> str:
     return t(res.message_key)
 
 
-def _strike_bar_width(strikes: pd.Series) -> float:
-    if strikes is None or len(strikes) < 2:
-        return 42.0
-    step = float(strikes.sort_values().diff().dropna().median())
-    if step <= 0 or step != step:
-        step = 50.0
-    return step * 0.9
+HSI_STRIKE_STEP = 50.0
+CHART_STRIKE_RADIUS = 1000.0
+BAR_WIDTH = HSI_STRIKE_STEP * 0.88
+
+
+def _strike_window(df: pd.DataFrame, spot: float) -> pd.DataFrame:
+    lo, hi = spot - CHART_STRIKE_RADIUS, spot + CHART_STRIKE_RADIUS
+    return df[(df["strike_price"] >= lo) & (df["strike_price"] <= hi)].copy()
 
 
 def oic_wall_chart(df: pd.DataFrame, spot: float, title: str) -> go.Figure:
-    margin = 1400
-    work = df[(df["open_interest"] > 0) & df["oic_hkd"].notna()].copy()
-    work = work[(work["strike_price"] >= spot - margin) & (work["strike_price"] <= spot + margin)]
+    work = _strike_window(df[(df["open_interest"] > 0) & df["oic_hkd"].notna()], spot)
     calls = work[work["option_type"] == "CALL"]
     puts = work[work["option_type"] == "PUT"]
-    bar_w = _strike_bar_width(work["strike_price"])
+    bar_w = BAR_WIDTH
     fig = go.Figure()
     fig.add_bar(
         x=calls["strike_price"],
@@ -118,35 +117,45 @@ def oic_wall_chart(df: pd.DataFrame, spot: float, title: str) -> go.Figure:
         width=bar_w,
     )
     fig.add_vline(x=spot, line_dash="dash", line_color="#2c3e50", annotation_text=t("chart_spot"))
+    lo, hi = spot - CHART_STRIKE_RADIUS, spot + CHART_STRIKE_RADIUS
     fig.update_layout(
         title=title,
         barmode="overlay",
         xaxis_title=t("chart_strike"),
         yaxis_title=t("chart_oic_y"),
         height=420,
-        bargap=0.05,
+        bargap=0.02,
         legend=dict(orientation="h"),
     )
+    fig.update_xaxes(range=[lo, hi])
     return fig
 
 
-def delta_oi_heatmap(df: pd.DataFrame, title: str) -> go.Figure:
+def delta_oi_heatmap(df: pd.DataFrame, spot: float, title: str) -> Tuple[go.Figure, bool]:
+    work = _strike_window(df[df["open_interest"] > 0], spot)
+    use_delta = float(work["delta_oi"].abs().sum()) > 0
+    value_col = "delta_oi" if use_delta else "open_interest"
     pivot = (
-        df.pivot_table(index="strike_price", columns="option_type", values="delta_oi", aggfunc="sum")
+        work.pivot_table(index="strike_price", columns="option_type", values=value_col, aggfunc="sum")
         .fillna(0)
         .sort_index()
     )
+    if pivot.empty:
+        pivot = pd.DataFrame({"CALL": [0], "PUT": [0]}, index=[spot])
+    z = pivot.values.T
     fig = go.Figure(
         data=go.Heatmap(
-            z=pivot.values.T,
+            z=z,
             x=pivot.index,
             y=pivot.columns.tolist(),
-            colorscale="RdYlGn",
-            colorbar=dict(title="ΔOI"),
+            colorscale="RdYlGn" if use_delta else "YlOrRd",
+            colorbar=dict(title="ΔOI" if use_delta else "OI"),
         )
     )
-    fig.update_layout(title=title, xaxis_title=t("chart_strike"), height=320)
-    return fig
+    lo, hi = spot - CHART_STRIKE_RADIUS, spot + CHART_STRIKE_RADIUS
+    fig.update_layout(title=title, xaxis_title=t("chart_strike"), height=300)
+    fig.update_xaxes(range=[lo, hi])
+    return fig, use_delta
 
 
 def render_metrics(spot: float, walls_list: List, resonance: ResonanceResult):
@@ -277,10 +286,11 @@ def main():
                 st.write(", ".join(f"{x:,.0f}" for x in walls.resistance_strikes) or "—")
                 st.markdown(t("top_put"))
                 st.write(", ".join(f"{x:,.0f}" for x in walls.support_strikes) or "—")
-            st.plotly_chart(
-                delta_oi_heatmap(df, t("chart_heat_title", board=bl)),
-                use_container_width=True,
-            )
+            st.markdown(f"**{t('heatmap_section')}**")
+            heat_fig, used_delta = delta_oi_heatmap(df, spot, t("chart_heat_title", board=bl))
+            if not used_delta:
+                st.caption(t("heatmap_oi_fallback"))
+            st.plotly_chart(heat_fig, use_container_width=True)
             detail = localize_flow_tags(walls_dataframe(df, spot))
             show = detail[detail["open_interest"] > 0].copy()
             st.dataframe(show, use_container_width=True, height=360)
