@@ -17,7 +17,13 @@ from hsi_dashboard.algorithm import (
     bullish_bearish_score,
     walls_dataframe,
 )
-from hsi_dashboard.config import CONTRACT_MULTIPLIER, futu_host, futu_port, use_mock_default
+from hsi_dashboard.config import (
+    CONTRACT_MULTIPLIER,
+    effective_use_mock,
+    futu_host,
+    futu_port,
+    live_opend_enabled,
+)
 from hsi_dashboard.data_fetcher import BoardExpiry
 from hsi_dashboard.history_store import (
     oi_for_date,
@@ -145,11 +151,15 @@ def render_metrics(spot: float, walls_list: List, resonance: ResonanceResult):
 def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
     render_theory_sidebar()
     st.sidebar.markdown("---")
-    use_mock = use_mock_default()
+    use_mock = effective_use_mock()
     host = futu_host()
     port = futu_port()
     with st.sidebar.expander(t("sidebar_conn"), expanded=False):
-        if use_mock:
+        if use_mock and not live_opend_enabled():
+            st.caption(t("secrets_mock_banner"))
+        elif not use_mock:
+            st.caption(t("live_mode_banner"))
+        elif use_mock:
             st.caption(t("secrets_mock_banner"))
         st.text_input(t("opend_host"), value=host, disabled=True)
         st.number_input(t("opend_port"), value=port, disabled=True)
@@ -189,6 +199,9 @@ def main():
     st.caption(t("app_caption"))
 
     use_mock, save_snap, buy_ratio, host, port = sidebar_controls()
+
+    if not live_opend_enabled():
+        st.warning(t("cloud_no_opend"))
 
     prev_key = previous_trading_day_key()
     prev_oi = oi_for_date(prev_key) if prev_key else None
