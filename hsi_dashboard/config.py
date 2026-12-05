@@ -56,3 +56,24 @@ def opend_connect_timeout() -> int:
     except Exception:
         return int(os.environ.get("OPEND_CONNECT_TIMEOUT", 45))
 
+
+def live_opend_enabled() -> bool:
+    """
+    Live Futu OpenD fetch. Must be false on share.streamlit.app (cannot reach your ECS OpenD;
+    Futu also restricts public-cloud OpenD). True for local run + SSH tunnel, or Streamlit on same ECS.
+    """
+    try:
+        import streamlit as st
+
+        return bool(st.secrets.get("ENABLE_LIVE_OPEND", True))
+    except Exception:
+        return os.environ.get("ENABLE_LIVE_OPEND", "true").lower() in ("1", "true", "yes")
+
+
+def effective_use_mock() -> bool:
+    if use_mock_default():
+        return True
+    if not live_opend_enabled():
+        return True
+    return False
+
