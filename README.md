@@ -4,6 +4,45 @@
 
 > **声明**：纯看板，无自动下单。富途普通行情无逐笔主动买卖方向，方向标签默认用「ΔOI + 价格涨跌」矩阵；完整公式可在侧栏用假设主动买占比 `r` 扩展（见 `恒指期权自动计算.docx`）。
 
+## 架构示意
+
+```mermaid
+flowchart LR
+  subgraph cloud [阿里云 ECS]
+    OpenD[富途 OpenD]
+  end
+  subgraph runtime [运行 Streamlit 的位置]
+    App[本 App / futu-api]
+  end
+  Futu[富途行情服务器]
+  OpenD <-->|行情| Futu
+  App -->|TCP host:port 默认 11111| OpenD
+```
+
+- **你的理解基本正确**：阿里云跑 OpenD；App **不是**连阿里「网页」，而是连 OpenD 的 **TCP 端口** 取数。
+- **本机 `streamlit run`**：须先 `ssh -L 11111:127.0.0.1:11111 …`，Secrets 里 `FUTU_HOST=127.0.0.1`。
+- **Streamlit Cloud（美国机房）**：默认 **访问不到** 你云上 `127.0.0.1`；要在 **同一台 ECS 再跑 Streamlit**，或 VPN/内网把 OpenD 地址配进 Secrets。连不上时设 `USE_MOCK_DATA=true`。
+
+## Streamlit Secrets 写什么
+
+在 [Streamlit Cloud](https://share.streamlit.io) → 你的 App → **Settings → Secrets**，粘贴（与 `.streamlit/secrets.example.toml` 相同）：
+
+```toml
+FUTU_HOST = "127.0.0.1"
+FUTU_PORT = 11111
+UNDERLYING_CODE = "HK.800000"
+USE_MOCK_DATA = false
+```
+
+| 变量 | 含义 |
+|------|------|
+| `FUTU_HOST` | OpenD 地址：本机隧道或 ECS 上为 `127.0.0.1` |
+| `FUTU_PORT` | OpenD 端口，默认 `11111` |
+| `UNDERLYING_CODE` | 恒指代码，默认 `HK.800000` |
+| `USE_MOCK_DATA` | `true` = 不连 OpenD，用内置演示数据 |
+
+无需填写富途账号密码（已在 OpenD 侧登录）。**不要**把账号、密钥写进 GitHub。
+
 ## 本地运行
 
 1. 云端 OpenD 已运行时，在本机建立隧道：

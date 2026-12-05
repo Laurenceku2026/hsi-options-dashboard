@@ -23,7 +23,7 @@ def pick_three_board_expiries(exp_df: pd.DataFrame) -> List[BoardExpiry]:
         return []
     monthly = future[future["expiration_cycle"] == "MONTH"]
     source = monthly if len(monthly) >= 3 else future
-    labels = ["近月", "次月", "季月"]
+    labels = ["near", "next", "quarter"]
     boards: List[BoardExpiry] = []
     for i in range(min(3, len(source))):
         row = source.iloc[i]

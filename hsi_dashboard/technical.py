@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -44,7 +44,6 @@ def enrich_technicals(kline: pd.DataFrame) -> pd.DataFrame:
 
 
 def hk_session_allows_signal(now: Optional[datetime] = None) -> bool:
-    """9:15–9:30 HK opening auction — observe only per spec."""
     t = now or datetime.now(ZoneInfo("Asia/Hong_Kong"))
     if t.weekday() >= 5:
         return True
@@ -53,16 +52,21 @@ def hk_session_allows_signal(now: Optional[datetime] = None) -> bool:
     return not (start <= t < end)
 
 
-def timing_hint(kline: pd.DataFrame, spot: float, nearest_support: Optional[float]) -> Dict[str, str]:
+def timing_hint(kline: pd.DataFrame, spot: float, nearest_support: Optional[float]) -> Dict[str, Any]:
     if kline.empty:
-        return {"status": "无K线", "detail": ""}
+        return {"status_key": "status_no_kline", "detail_key": None, "detail_args": {}}
     row = enrich_technicals(kline).iloc[-1]
     rsi_v = float(row.get("rsi14", np.nan))
-    hints = []
+    hints: list[str] = []
     if nearest_support and abs(spot - nearest_support) <= 120 and rsi_v < 32:
-        hints.append("价格贴近 Put 墙且 RSI 超卖，可关注反弹机会（需自行设止损）。")
+        hints.append("hint_bounce")
     if not hk_session_allows_signal():
-        return {"status": "开盘博弈时段", "detail": "9:15–9:30 建议只观察，暂不出方向信号。"}
+        return {"status_key": "status_opening", "detail_key": "hint_opening", "detail_args": {}}
     if hints:
-        return {"status": "技术提示", "detail": " ".join(hints)}
-    return {"status": "中性", "detail": f"RSI14={rsi_v:.1f}，收盘相对 SMA89 {(spot - float(row.get('sma89', spot))):.0f} 点。"}
+        return {"status_key": "status_tech", "detail_key": hints[0], "detail_args": {}}
+    diff = spot - float(row.get("sma89", spot))
+    return {
+        "status_key": "status_neutral",
+        "detail_key": "hint_neutral",
+        "detail_args": {"rsi": rsi_v, "diff": diff},
+    }

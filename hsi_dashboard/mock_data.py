@@ -13,7 +13,7 @@ def mock_spot() -> float:
 def mock_expiry_meta() -> pd.DataFrame:
     base = date.today()
     rows = []
-    for i, (label, days) in enumerate([("近月", 25), ("次月", 54), ("季月", 115)]):
+    for i, (label, days) in enumerate([("near", 25), ("next", 54), ("quarter", 115)]):
         d = base + timedelta(days=days)
         rows.append(
             {

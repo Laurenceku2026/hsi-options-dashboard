@@ -42,7 +42,7 @@ def label_flow_simple(row: pd.Series) -> str:
     if d_oi == 0:
         return "—"
     if d_oi < 0:
-        return "平仓"
+        return "CLOSE"
     up = row["price_chg"] > 0
     if row["option_type"] == "CALL":
         return "LC" if up else "SC"
@@ -96,18 +96,27 @@ def walls_dataframe(df: pd.DataFrame, spot: float) -> pd.DataFrame:
     return labeled[present].sort_values(["strike_price", "option_type"])
 
 
-def detect_resonance(wall_list: List[WallSummary]) -> Tuple[bool, str]:
+@dataclass
+class ResonanceResult:
+    aligned: bool
+    message_key: str
+    res_span: float = 0.0
+    sup_span: float = 0.0
+    tolerance: int = RESONANCE_STRIKE_TOLERANCE
+
+
+def detect_resonance(wall_list: List[WallSummary]) -> ResonanceResult:
+    tol = RESONANCE_STRIKE_TOLERANCE
     if len(wall_list) < 2:
-        return False, "数据不足"
+        return ResonanceResult(False, "res_insufficient_data", tolerance=tol)
     res_centers = [np.mean(w.resistance_strikes) for w in wall_list if w.resistance_strikes]
     sup_centers = [np.mean(w.support_strikes) for w in wall_list if w.support_strikes]
     if len(res_centers) < 2 or len(sup_centers) < 2:
-        return False, "墙位不足"
+        return ResonanceResult(False, "res_insufficient_walls", tolerance=tol)
     res_span = max(res_centers) - min(res_centers)
     sup_span = max(sup_centers) - min(sup_centers)
-    ok = res_span <= RESONANCE_STRIKE_TOLERANCE and sup_span <= RESONANCE_STRIKE_TOLERANCE
-    detail = f"阻力中心离散 {res_span:.0f} 点，支撑中心离散 {sup_span:.0f} 点（阈值 {RESONANCE_STRIKE_TOLERANCE}）"
-    return ok, detail
+    ok = res_span <= tol and sup_span <= tol
+    return ResonanceResult(ok, "res_detail", res_span=res_span, sup_span=sup_span, tolerance=tol)
 
 
 def bullish_bearish_score(df: pd.DataFrame, buy_ratio: float = 0.5) -> float:
