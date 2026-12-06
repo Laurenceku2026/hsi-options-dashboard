@@ -5,7 +5,7 @@ from typing import List, Optional, Tuple
 
 import pandas as pd
 
-from .config import underlying_code
+from .config import CHAIN_STRIKES_PER_SIDE, HSI_STRIKE_STEP, underlying_code
 from .mock_data import mock_chain_for_expiry, mock_daily_kline, mock_expiry_meta, mock_spot
 
 
@@ -36,6 +36,16 @@ def pick_three_board_expiries(exp_df: pd.DataFrame) -> List[BoardExpiry]:
             )
         )
     return boards
+
+
+def _trim_option_chain(chain: pd.DataFrame, spot: float) -> pd.DataFrame:
+    """Keep ATM window only — full HSI chains are huge and slow over OpenD."""
+    if chain.empty or "strike_price" not in chain.columns:
+        return chain
+    band = CHAIN_STRIKES_PER_SIDE * HSI_STRIKE_STEP
+    lo, hi = spot - band, spot + band
+    trimmed = chain[(chain["strike_price"] >= lo) & (chain["strike_price"] <= hi)].copy()
+    return trimmed if not trimmed.empty else chain
 
 
 def _normalize_chain_snapshot(chain: pd.DataFrame, snap: pd.DataFrame) -> pd.DataFrame:
@@ -87,6 +97,7 @@ def fetch_spot_and_boards(
             ret, chain = ctx.get_option_chain(code, start=board.strike_time, end=board.strike_time)
             if ret != RET_OK:
                 return spot, boards, chains, f"{board.strike_time}: {chain}"
+            chain = _trim_option_chain(chain, spot)
             codes = chain["code"].tolist()
             snap_parts = []
             for i in range(0, len(codes), 200):
@@ -163,7 +174,10 @@ def fetch_market_data(
             ret, chain = ctx.get_option_chain(code, start=board.strike_time, end=board.strike_time)
             if ret != RET_OK:
                 return spot, boards, chains, pd.DataFrame(), f"{board.strike_time}: {chain}"
+            chain = _trim_option_chain(chain, spot)
             codes = chain["code"].tolist()
+            if not codes:
+                continue
             snap_parts = []
             for i in range(0, len(codes), 200):
                 ret, part = ctx.get_market_snapshot(codes[i : i + 200])
@@ -173,14 +187,15 @@ def fetch_market_data(
             snap_all = pd.concat(snap_parts, ignore_index=True)
             chains.append(_normalize_chain_snapshot(chain, snap_all))
 
-        ret, kline, _ = ctx.request_history_kline(
+        kline = pd.DataFrame()
+        ret, kdata, _ = ctx.request_history_kline(
             code,
             ktype=KLType.K_DAY,
-            max_count=kline_count,
+            max_count=min(kline_count, 90),
             autype=AuType.QFQ,
         )
-        if ret != RET_OK or kline is None:
-            kline = pd.DataFrame()
+        if ret == RET_OK and kdata is not None and not kdata.empty:
+            kline = kdata
         return spot, boards, chains, kline, None
     finally:
         ctx.close()
