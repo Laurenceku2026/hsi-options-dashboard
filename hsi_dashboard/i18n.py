@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import textwrap
 from typing import Any, Dict
 
 import streamlit as st
@@ -102,7 +103,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "palace_short_parents": "父母",
         "ziwei_disclaimer": "僅供交叉驗證，非買賣信號；注意確認偏誤。",
         "sidebar_foot": "合約乘數 {mult}；OI 為 T-1 披露。",
-        "fetching": "拉取行情與期權鏈…",
+        "fetching": "拉取行情與期權鏈…（近月/次月/季月，約 30 秒～3 分鐘，請勿關閉頁面）",
         "fetch_fail": "數據獲取失敗：{err}",
         "fetch_hint": "本機實盤（原可用方式）：① `ssh -L 11111:127.0.0.1:11111 root@<ECS>`  ② Secrets `FUTU_HOST=127.0.0.1`、`ENABLE_LIVE_OPEND=true`  ③ `streamlit run app.py`",
         "cloud_no_opend": "富途 OpenD 無法由 **Streamlit 官方公網** 連到您阿里雲上的 OpenD（富途對公網雲主機限制極嚴，且 Cloud 也連不到您內網 11111）。此處已停用實盤拉取，僅展示演示數據。實盤請用 **本機 + SSH 隧道** 或 **ECS 同機跑 Streamlit**。",
@@ -125,7 +126,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
 - **紅色向上**：該行權價 **Call** 持倉金額 **OIC**（OI × 最新價 × 50），越高代表上方 **阻力** 越厚。
 - **綠色向下**：**Put** OIC，越高代表下方 **支撐** 越厚（圖為鏡像，專業看板常這樣對比）。
 - **虛線「現價」**：恆指現位；其 **上方最高 Call 柱** 多為 **Call 牆**，**下方最高 Put 柱** 為 **Put 牆**（右側 Top 列表與頂部指標一致）。
-- **範圍**：現價左右各約 **15 檔**行權價（與常見期權鏈 ±ATM 視窗類似），避免遠價空檔把柱子拉散。
+- **範圍**：現價左右各 **30 檔**（50 點步長，約 ±1500 點），與券商鏈圖常見 **ATM±20～30 檔** 一致；**僅有 OI 的行權價才畫柱**（圖下會註明有持倉檔數）。
 - **不是預言**：牆表示持倉堆積，價格仍可突破；需結合 ΔOI、技術面與止損。
 """,
         "table_caption": "下表為上圖與熱力圖的 **同一批合約明細**（可排序）；欄位含行權價、OI、OIC、ΔOI、流向標籤等。",
@@ -145,6 +146,23 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "chart_spot": "現價",
         "chart_strike": "行權價",
         "chart_oic_y": "OIC（港元，Put 向下）",
+        "legend_call_oic": "Call OIC（認購阻力）",
+        "legend_put_oic": "Put OIC（認沽支撐）",
+        "ai_expander": "🤖 智能解讀",
+        "ai_disclaimer": "**免責**：以下由大語言模型根據當前看板數據生成，僅供學習與情景討論，**不構成投資建議或下單指令**；請自行止損與合規判斷。",
+        "ai_no_key": "請在 `.streamlit/secrets.toml` 或 Streamlit Cloud Secrets 設定 `DEEPSEEK_API_KEY`（可選 `ENABLE_AI_INSIGHT=true`）。",
+        "ai_btn": "生成本盤智能解讀",
+        "ai_loading": "智能分析中…",
+        "ai_fail": "智能解讀失敗：{err}",
+        "ai_empty": "模型未返回內容，請稍後再試。",
+        "ai_fallback_local": "大模型未返回正文，已改為 **本地規則解讀**（牆位與 OIC 仍來自當前看板）。請確認 `DEEPSEEK_MODEL = \"deepseek-v4-flash\"`、`DEEPSEEK_BASE_URL = \"https://api.deepseek.com\"`（看板已自動關閉 Flash 思考模式以取得正文）。",
+        "ai_fail_fallback": "大模型呼叫失敗，已改為本地規則解讀。原因：{err}",
+        "ai_done": "解讀已生成（見下方）",
+        "ai_progress_start": "準備請求…",
+        "ai_progress_wait": "模型分析中（約 15–60 秒）…",
+        "ai_progress_done": "完成",
+        "ai_result_title": "本盤智能解讀結果",
+        "oic_strike_count": "視窗：現價 ±{per_side} 檔（50 點步長）· 鏈上列出行權價 **{listed}** 檔 · 有持倉（OI>0）**{with_oi}** 檔（每檔最多紅 Call + 綠 Put 各一根柱）",
         "chart_heat_title": "{board} ΔOI 熱力",
         "heatmap_section": "熱力圖",
         "heatmap_oi_fallback": "今日 ΔOI 尚無昨日對照，暫以 **OI** 著色；翌日刷新後顯示 ΔOI 熱力。",
@@ -269,7 +287,7 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "palace_short_parents": "Parents",
         "ziwei_disclaimer": "Cross-check only, not trade signals.",
         "sidebar_foot": "Contract multiplier {mult}; OI is T-1.",
-        "fetching": "Connecting to OpenD and loading quotes…",
+        "fetching": "Loading OpenD data (3 boards; may take 30s–3min)…",
         "fetch_fail": "Failed to load data: {err}",
         "fetch_hint": "Live (supported): SSH tunnel `ssh -L 11111:127.0.0.1:11111 user@ECS`, Secrets `FUTU_HOST=127.0.0.1`, `ENABLE_LIVE_OPEND=true`, then `streamlit run app.py`.",
         "cloud_no_opend": "Futu OpenD cannot be reached from Streamlit Cloud to your ECS. Live fetch is off; demo data only. Use **local + SSH tunnel** or **Streamlit on the same ECS**.",
@@ -292,7 +310,7 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
 - **Red bars up**: Call **OIC** (OI × price × 50) per strike — thicker stacks above spot = **resistance**.
 - **Green bars down**: Put OIC — **support** below spot (mirrored layout, common in pro OI profiles).
 - **Dashed spot line**: current HSI; tallest Call above / Put below align with **Call/Put walls** (metrics + right panel).
-- **Window**: ~**15 strikes** each side of ATM (standard chain focus), so bars are not stretched by empty far strikes.
+- **Window**: ~**28 strikes** each side of ATM (~±1400 pts at 50-pt steps), typical for chain OI profiles; empty strikes show as grid gaps only.
 - **Not a guarantee**: walls show positioning, not certain stops; use ΔOI, technicals, and stops.
 """,
         "table_caption": "Table below is the **same contracts** as the charts (sortable): strike, OI, OIC, ΔOI, flow tags, etc.",
@@ -312,6 +330,23 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "chart_spot": "Spot",
         "chart_strike": "Strike",
         "chart_oic_y": "OIC (HKD, Puts downward)",
+        "legend_call_oic": "Call OIC (resistance)",
+        "legend_put_oic": "Put OIC (support)",
+        "ai_expander": "🤖 AI insight",
+        "ai_disclaimer": "**Disclaimer**: LLM output from dashboard data only; **not investment advice or orders**. Use your own stops and compliance checks.",
+        "ai_no_key": "Set `DEEPSEEK_API_KEY` in `.streamlit/secrets.toml` or Streamlit Cloud Secrets (`ENABLE_AI_INSIGHT=true` optional).",
+        "ai_btn": "Generate AI read for this board",
+        "ai_loading": "Analyzing…",
+        "ai_fail": "AI insight failed: {err}",
+        "ai_empty": "Empty model response. Try again.",
+        "ai_fallback_local": "LLM returned no text; showing **rule-based read**. Use `DEEPSEEK_MODEL=deepseek-v4-flash` and base `https://api.deepseek.com` (thinking mode is disabled for insights).",
+        "ai_fail_fallback": "LLM call failed; rule-based read shown. Reason: {err}",
+        "ai_done": "Insight ready below.",
+        "ai_progress_start": "Preparing request…",
+        "ai_progress_wait": "Analyzing (often 15–60s)…",
+        "ai_progress_done": "Done",
+        "ai_result_title": "AI insight for this board",
+        "oic_strike_count": "Window: spot ±{per_side} strikes · **{listed}** listed · **{with_oi}** with OI>0 (up to one Call + one Put bar per strike)",
         "chart_heat_title": "{board} ΔOI heatmap",
         "heatmap_section": "Heatmap",
         "heatmap_oi_fallback": "No yesterday ΔOI yet — showing **OI** (orange); refresh tomorrow for ΔOI colors.",
@@ -347,7 +382,12 @@ def get_lang() -> str:
 
 def t(key: str, **kwargs: Any) -> str:
     lang = get_lang()
-    template = _MESSAGES.get(lang, {}).get(key) or _MESSAGES["en"].get(key, key)
+    template = _MESSAGES.get(lang, {}).get(key)
+    if template is None:
+        template = _MESSAGES["en"].get(key)
+    if template is None:
+        template = _MESSAGES["zh-Hant"].get(key, key)
+    template = textwrap.dedent(template).strip() if isinstance(template, str) else template
     return template.format(**kwargs) if kwargs else template
 
 

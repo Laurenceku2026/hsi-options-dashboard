@@ -27,7 +27,8 @@ def mock_expiry_meta() -> pd.DataFrame:
 
 
 def mock_chain_for_expiry(strike_time: str, spot: float) -> pd.DataFrame:
-    strikes = np.arange(int(spot // 50) * 50 - 800, int(spot // 50) * 50 + 850, 50)
+    center = int(spot // 50) * 50
+    strikes = np.arange(center - 30 * 50, center + 31 * 50, 50)
     rng = np.random.default_rng(abs(hash(strike_time)) % (2**32))
     rows = []
     yy = strike_time[2:4] + strike_time[5:7] + strike_time[8:10]
