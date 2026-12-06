@@ -8,7 +8,9 @@ REPO="${REPO:-https://github.com/Laurenceku2026/hsi-options-dashboard.git}"
 PORT="${STREAMLIT_PORT:-8501}"
 
 apt-get update -qq
-apt-get install -y -qq python3 python3-venv python3-pip git
+# Ubuntu 24.04 needs the versioned venv package (ensurepip)
+apt-get install -y -qq python3 python3-pip python3-venv python3.12-venv git 2>/dev/null \
+  || apt-get install -y -qq python3 python3-pip python3-venv git
 
 if [ ! -d "$APP_DIR/.git" ]; then
   git clone "$REPO" "$APP_DIR"
@@ -30,7 +32,13 @@ FUTU_HOST = "127.0.0.1"
 FUTU_PORT = 11111
 UNDERLYING_CODE = "HK.800000"
 USE_MOCK_DATA = false
+ENABLE_LIVE_OPEND = true
+OPEND_CONNECT_TIMEOUT = 45
+# DEEPSEEK_API_KEY = "sk-..."
+# DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+# DEEPSEEK_MODEL = "deepseek-v4-flash"
 EOF
+  echo "Edit secrets: nano $APP_DIR/.streamlit/secrets.toml"
 fi
 
 cat > /etc/systemd/system/hsi-streamlit.service <<EOF

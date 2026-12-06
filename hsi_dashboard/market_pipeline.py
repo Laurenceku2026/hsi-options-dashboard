@@ -61,10 +61,11 @@ def _fetch_market_timed(
     if use_mock:
         return fetch_market_data(host, port, use_mock=True)
     timeout = opend_connect_timeout()
+    # futu-api can be slow on full HSI chains; cap wait so UI can show timeout message.
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(fetch_market_data, host, port, use_mock=False)
         try:
-            return future.result(timeout=timeout)
+            return future.result(timeout=max(timeout, 60))
         except FuturesTimeout:
             return (
                 0.0,

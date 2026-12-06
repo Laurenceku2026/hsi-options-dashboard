@@ -15,6 +15,7 @@ import streamlit as st
 from hsi_dashboard.algorithm import (
     ResonanceResult,
     bullish_bearish_score,
+    detect_resonance,
     walls_dataframe,
 )
 from hsi_dashboard.config import (
@@ -32,6 +33,12 @@ from hsi_dashboard.history_store import (
     snapshot_path_display,
 )
 from hsi_dashboard.i18n import DEFAULT_LANG, board_label, render_title_and_lang, t
+from hsi_dashboard.ui_typography import (
+    apply_plotly_layout_defaults,
+    inject_dashboard_typography,
+    render_note,
+)
+from hsi_dashboard.ai_insight import build_oic_context, render_ai_oic_insight
 from hsi_dashboard.market_pipeline import DashboardData, load_dashboard_data
 from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal, timing_hint
 from hsi_dashboard.theory_sidebar import render_theory_sidebar
@@ -50,12 +57,39 @@ def _ctx_signature(host: str, port: int, use_mock: bool) -> str:
     return f"{host}:{port}:mock={use_mock}"
 
 
+def _clear_ai_insight_state() -> None:
+    for key in list(st.session_state.keys()):
+        if isinstance(key, str) and (
+            key.startswith("ai_insight::")
+            or key.startswith("ai_err::")
+            or key.startswith("ai_open::")
+            or key.startswith("ai_warn::")
+        ):
+            del st.session_state[key]
+
+
+def _empty_dashboard(endpoint: str) -> DashboardData:
+    return DashboardData(
+        spot=0.0,
+        boards=[],
+        chains=[],
+        processed=[],
+        walls_list=[],
+        resonance=detect_resonance([]),
+        kline=pd.DataFrame(),
+        err=None,
+        fetched_at="",
+        endpoint=endpoint,
+    )
+
+
 def refresh_dashboard(host: str, port: int, use_mock: bool, prev_oi: Optional[Dict[str, float]]) -> None:
     with st.spinner(t("fetching")):
         st.session_state[_DASHBOARD_KEY] = load_dashboard_data(
             host, port, use_mock=use_mock, prev_oi=prev_oi
         )
         st.session_state[_DASHBOARD_CTX_KEY] = _ctx_signature(host, port, use_mock)
+        _clear_ai_insight_state()
 
 
 def ensure_dashboard(
@@ -69,7 +103,11 @@ def ensure_dashboard(
     sig = _ctx_signature(host, port, use_mock)
     stale = st.session_state.get(_DASHBOARD_CTX_KEY) != sig
     missing = _DASHBOARD_KEY not in st.session_state or st.session_state[_DASHBOARD_KEY] is None
-    if force or missing or stale:
+    endpoint = f"{host}:{port}"
+    if missing:
+        st.session_state[_DASHBOARD_KEY] = _empty_dashboard(endpoint)
+        st.session_state[_DASHBOARD_CTX_KEY] = sig
+    if force or stale:
         refresh_dashboard(host, port, use_mock, prev_oi)
 
 
@@ -87,8 +125,9 @@ def resonance_text(res: ResonanceResult) -> str:
 
 
 HSI_STRIKE_STEP = 50.0
-STRIKES_PER_SIDE = 15
-BAR_WIDTH = HSI_STRIKE_STEP * 0.82
+# 專業看板常見：ATM 左右各約 20–30 檔（50 點步長）；恒指遠價 OIC 堆積也要納入
+STRIKES_PER_SIDE = 30
+BAR_WIDTH = HSI_STRIKE_STEP * 0.92
 
 
 def _strike_window(df: pd.DataFrame, spot: float) -> pd.DataFrame:
@@ -96,15 +135,20 @@ def _strike_window(df: pd.DataFrame, spot: float) -> pd.DataFrame:
     return df[(df["strike_price"] >= lo) & (df["strike_price"] <= hi)].copy()
 
 
-def _chart_x_range(work: pd.DataFrame, spot: float) -> Tuple[float, float]:
-    """Tight x-axis to strikes with data (±1 empty step), like chain viewers ±15 ATM."""
-    pad = HSI_STRIKE_STEP
-    if work.empty:
-        band = STRIKES_PER_SIDE * HSI_STRIKE_STEP
-        return spot - band, spot + band
-    lo = max(work["strike_price"].min() - pad, spot - STRIKES_PER_SIDE * HSI_STRIKE_STEP)
-    hi = min(work["strike_price"].max() + pad, spot + STRIKES_PER_SIDE * HSI_STRIKE_STEP)
-    return float(lo), float(hi)
+def _chart_x_range(_work: pd.DataFrame, spot: float) -> Tuple[float, float]:
+    """Fixed ±N strikes window (chain-style grid), not cropped to OI-only span."""
+    band = STRIKES_PER_SIDE * HSI_STRIKE_STEP
+    return float(spot - band), float(spot + band)
+
+
+def _chart_x_dtick(lo: float, hi: float) -> float:
+    """Strike labels: avoid every-50pt clutter on wide ±30 windows (pro charts use ~250–500)."""
+    span = hi - lo
+    if span > 2600:
+        return 500.0
+    if span > 1800:
+        return 250.0
+    return 100.0
 
 
 def oic_wall_chart(df: pd.DataFrame, spot: float, title: str) -> go.Figure:
@@ -116,30 +160,68 @@ def oic_wall_chart(df: pd.DataFrame, spot: float, title: str) -> go.Figure:
     fig.add_bar(
         x=calls["strike_price"],
         y=calls["oic_hkd"],
-        name="Call OIC",
+        name=t("legend_call_oic"),
         marker_color="#e74c3c",
         width=bar_w,
+        legendgroup="oic",
     )
     fig.add_bar(
         x=puts["strike_price"],
         y=-puts["oic_hkd"],
-        name="Put OIC",
+        name=t("legend_put_oic"),
         marker_color="#27ae60",
         width=bar_w,
+        legendgroup="oic",
     )
-    fig.add_vline(x=spot, line_dash="dash", line_color="#2c3e50", annotation_text=t("chart_spot"))
+    fig.add_vline(
+        x=spot,
+        line_dash="dash",
+        line_color="#2c3e50",
+        annotation_text=t("chart_spot"),
+        annotation_position="top",
+    )
     lo, hi = _chart_x_range(work, spot)
-    fig.update_layout(
+    apply_plotly_layout_defaults(
+        fig,
         title=title,
         barmode="overlay",
         xaxis_title=t("chart_strike"),
         yaxis_title=t("chart_oic_y"),
-        height=420,
-        bargap=0.0,
-        legend=dict(orientation="h"),
+        height=500,
+        bargap=0.06,
+        margin=dict(l=56, r=40, t=96, b=72),
+        legend=dict(
+            orientation="v",
+            xref="paper",
+            yref="paper",
+            x=1.0,
+            xanchor="right",
+            y=1.0,
+            yanchor="bottom",
+            bgcolor="rgba(255,255,255,0.96)",
+            bordercolor="#d0d7de",
+            borderwidth=1,
+            font=dict(size=12),
+        ),
     )
-    fig.update_xaxes(range=[lo, hi], dtick=HSI_STRIKE_STEP)
+    dt = _chart_x_dtick(lo, hi)
+    fig.update_xaxes(
+        range=[lo, hi],
+        dtick=dt,
+        tickangle=-35,
+        tickformat=",",
+        showgrid=True,
+    )
     return fig
+
+
+def oic_strike_summary(df: pd.DataFrame, spot: float) -> str:
+    win = _strike_window(df, spot)
+    listed = int(win["strike_price"].nunique()) if not win.empty else 0
+    with_oi = (
+        int(win.loc[win["open_interest"] > 0, "strike_price"].nunique()) if not win.empty else 0
+    )
+    return t("oic_strike_count", per_side=STRIKES_PER_SIDE, listed=listed, with_oi=with_oi)
 
 
 def delta_oi_heatmap(df: pd.DataFrame, spot: float, title: str) -> Tuple[go.Figure, bool]:
@@ -164,8 +246,14 @@ def delta_oi_heatmap(df: pd.DataFrame, spot: float, title: str) -> Tuple[go.Figu
         )
     )
     lo, hi = _chart_x_range(work, spot)
-    fig.update_layout(title=title, xaxis_title=t("chart_strike"), height=300)
-    fig.update_xaxes(range=[lo, hi], dtick=HSI_STRIKE_STEP)
+    apply_plotly_layout_defaults(
+        fig,
+        title=title,
+        xaxis_title=t("chart_strike"),
+        height=320,
+    )
+    dt = _chart_x_dtick(lo, hi)
+    fig.update_xaxes(range=[lo, hi], dtick=dt, tickangle=-35, tickformat=",")
     return fig, use_delta
 
 
@@ -191,7 +279,7 @@ def render_metrics(spot: float, walls_list: List, resonance: ResonanceResult):
     else:
         c3.metric(t("metric_put_wall"), "—")
     res_label = t("yes") if resonance.aligned else t("no")
-    c4.metric(t("metric_resonance"), res_label, resonance_text(resonance)[:40])
+    c4.metric(t("metric_resonance"), res_label)
 
 
 def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
@@ -236,8 +324,9 @@ def show_fetch_status(data: DashboardData, use_mock: bool) -> None:
 
 
 def main():
+    inject_dashboard_typography()
     render_title_and_lang()
-    st.caption(t("app_caption"))
+    render_note(t("app_caption"))
 
     use_mock, save_snap, buy_ratio, host, port = sidebar_controls()
 
@@ -251,6 +340,10 @@ def main():
 
     data: DashboardData = st.session_state[_DASHBOARD_KEY]
     show_fetch_status(data, use_mock)
+
+    if not data.fetched_at and not data.err:
+        st.info(t("click_refresh_prompt"))
+        return
 
     if data.err:
         st.error(t("fetch_fail", err=data.err))
@@ -269,10 +362,16 @@ def main():
     render_metrics(spot, walls_list, resonance)
 
     if resonance.aligned:
-        st.markdown(t("resonance_banner"))
-    st.caption(resonance_text(resonance))
+        render_note(t("resonance_banner"))
+    render_note(f"**{resonance_text(resonance)}**")
     bull_ratio = bullish_bearish_score(processed[0], buy_ratio)
-    st.caption(t("bull_caption", r=f"{buy_ratio:.0%}", bull=f"{bull_ratio:.1%}"))
+    render_note(t("bull_caption", r=f"{buy_ratio:.0%}", bull=f"{bull_ratio:.1%}"))
+
+    kline = data.kline
+    hint = timing_hint(kline, spot, walls_list[0].nearest_support if walls_list else None)
+    tech_hint = ""
+    if hint.get("detail_key"):
+        tech_hint = t(hint["detail_key"], **hint.get("detail_args", {}))
 
     tab_labels = [f"{board_label(b.label)} ({b.strike_time[:10]})" for b in boards]
     tabs = st.tabs(tab_labels)
@@ -283,11 +382,25 @@ def main():
             left, right = st.columns([2, 1])
             with left:
                 with st.expander(t("oic_how_read_expander"), expanded=False):
-                    st.markdown(t("oic_how_read_body"))
+                    render_note(t("oic_how_read_body"))
                 st.plotly_chart(
                     oic_wall_chart(df, spot, t("chart_wall_title", board=bl)),
                     use_container_width=True,
                 )
+                render_note(oic_strike_summary(df, spot))
+                ai_ctx = build_oic_context(
+                    board_label=bl,
+                    expiry=board.strike_time[:10],
+                    spot=spot,
+                    walls=walls,
+                    df=df,
+                    resonance=resonance,
+                    bull_ratio=bull_ratio,
+                    buy_ratio=buy_ratio,
+                    resonance_line=resonance_text(resonance),
+                    tech_hint=tech_hint,
+                )
+                render_ai_oic_insight(ai_ctx, board.label)
             with right:
                 st.markdown(t("top_call"))
                 st.write(", ".join(f"{x:,.0f}" for x in walls.resistance_strikes) or "—")
@@ -298,15 +411,13 @@ def main():
             if not used_delta:
                 st.caption(t("heatmap_oi_fallback"))
             st.plotly_chart(heat_fig, use_container_width=True)
-            st.caption(t("table_caption"))
+            render_note(t("table_caption"))
             detail = localize_flow_tags(walls_dataframe(df, spot))
             show = detail[detail["open_interest"] > 0].copy()
             st.dataframe(show, use_container_width=True, height=360)
 
     st.markdown("---")
     st.subheader(t("tech_header"))
-    kline = data.kline
-    hint = timing_hint(kline, spot, walls_list[0].nearest_support if walls_list else None)
     render_timing(hint)
 
     if not kline.empty:
@@ -315,7 +426,7 @@ def main():
         fig.add_trace(go.Scatter(x=tk["time_key"], y=tk["close"], name=t("kline_close")))
         if "sma89" in tk.columns:
             fig.add_trace(go.Scatter(x=tk["time_key"], y=tk["sma89"], name="SMA89"))
-        fig.update_layout(height=360, title=t("kline_title"))
+        apply_plotly_layout_defaults(fig, height=380, title=t("kline_title"))
         st.plotly_chart(fig, use_container_width=True)
 
     now_hk = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M %Z")

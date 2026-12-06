@@ -52,9 +52,9 @@ def opend_connect_timeout() -> int:
     try:
         import streamlit as st
 
-        return int(st.secrets.get("OPEND_CONNECT_TIMEOUT", 45))
+        return int(st.secrets.get("OPEND_CONNECT_TIMEOUT", 180))
     except Exception:
-        return int(os.environ.get("OPEND_CONNECT_TIMEOUT", 45))
+        return int(os.environ.get("OPEND_CONNECT_TIMEOUT", 180))
 
 
 def live_opend_enabled() -> bool:
@@ -76,4 +76,34 @@ def effective_use_mock() -> bool:
     if not live_opend_enabled():
         return True
     return False
+
+
+def _secret_str(key: str, default: str = "") -> str:
+    try:
+        import streamlit as st
+
+        val = st.secrets.get(key, os.environ.get(key, default))
+        return str(val).strip() if val is not None else default
+    except Exception:
+        return str(os.environ.get(key, default)).strip()
+
+
+def deepseek_api_key() -> str:
+    return _secret_str("DEEPSEEK_API_KEY", "")
+
+
+def deepseek_base_url() -> str:
+    return _secret_str("DEEPSEEK_BASE_URL", "https://api.deepseek.com") or "https://api.deepseek.com"
+
+
+def deepseek_model() -> str:
+    return _secret_str("DEEPSEEK_MODEL", "deepseek-v4-flash") or "deepseek-v4-flash"
+
+
+def ai_insight_enabled() -> bool:
+    """True when feature flag on and API key present."""
+    flag = _secret_str("ENABLE_AI_INSIGHT", "true").lower()
+    if flag in ("0", "false", "no", "off"):
+        return False
+    return bool(deepseek_api_key())
 

@@ -30,7 +30,7 @@ def _mood_labels() -> List[str]:
 def _render_cell(palace_key: str) -> None:
     short = t(f"palace_short_{palace_key}")
     st.markdown(
-        f"<div style='text-align:center;font-size:0.7rem;font-weight:600;line-height:1.15;"
+        f"<div style='text-align:center;font-size:0.88rem;font-weight:600;line-height:1.2;"
         f"margin-bottom:2px;'>{short}</div>",
         unsafe_allow_html=True,
     )
@@ -59,7 +59,7 @@ def render_ziwei_section() -> None:
                     st.empty()
                 elif cell == "CENTER":
                     st.markdown(
-                        f"<div style='text-align:center;font-size:0.72rem;padding:6px 2px;"
+                        f"<div style='text-align:center;font-size:0.9rem;padding:6px 2px;"
                         f"border:1px dashed #888;border-radius:6px;'>{t('ziwei_center_label')}</div>",
                         unsafe_allow_html=True,
                     )
