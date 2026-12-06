@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+import signal
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -61,19 +61,25 @@ def _fetch_market_timed(
     if use_mock:
         return fetch_market_data(host, port, use_mock=True)
     timeout = opend_connect_timeout()
-    # futu-api can be slow on full HSI chains; cap wait so UI can show timeout message.
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(fetch_market_data, host, port, use_mock=False)
-        try:
-            return future.result(timeout=max(timeout, 60))
-        except FuturesTimeout:
-            return (
-                0.0,
-                [],
-                [],
-                pd.DataFrame(),
-                t("fetch_timeout", host=host, port=port, seconds=timeout),
-            )
+    def _on_alarm(_signum, _frame):  # pragma: no cover - Linux ECS only
+        raise TimeoutError("opend_fetch")
+
+    seconds = max(timeout, 90)
+    previous = signal.signal(signal.SIGALRM, _on_alarm)
+    signal.alarm(seconds)
+    try:
+        return fetch_market_data(host, port, use_mock=False)
+    except TimeoutError:
+        return (
+            0.0,
+            [],
+            [],
+            pd.DataFrame(),
+            t("fetch_timeout", host=host, port=port, seconds=seconds),
+        )
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def load_dashboard_data(

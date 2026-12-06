@@ -10,6 +10,9 @@ SNAPSHOT_PATH = PROJECT_ROOT / "data" / "oi_snapshots.json"
 
 # Three monthly boards: near / next / quarter (strike distance tolerance for resonance).
 RESONANCE_STRIKE_TOLERANCE = 250
+# Live fetch: only snapshot options within ±N strikes of spot (avoids 300+ codes / board).
+CHAIN_STRIKES_PER_SIDE = 34
+HSI_STRIKE_STEP = 50.0
 
 
 def futu_host() -> str:
