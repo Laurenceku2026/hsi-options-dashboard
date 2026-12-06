@@ -293,17 +293,16 @@ def render_ai_oic_insight(context: Dict[str, Any], board_key: str) -> None:
     err_key = f"ai_err::{safe_board}"
     warn_key = f"ai_warn::{safe_board}"
 
-    insight = (st.session_state.get(state_key) or "").strip()
-    err_msg = (st.session_state.get(err_key) or "").strip()
-    warn_msg = (st.session_state.get(warn_key) or "").strip()
-
     with st.expander(t("ai_expander"), expanded=True):
         render_note(t("ai_disclaimer"))
+        if st.session_state.get("ai_stale_due_r"):
+            st.info(t("ai_stale_r"))
         if not enabled:
             st.info(t("ai_no_key"))
         else:
             btn_key = f"ai_btn_{safe_board}"
             if st.button(t("ai_btn"), key=btn_key, type="primary"):
+                st.session_state.pop("ai_stale_due_r", None)
                 st.session_state[err_key] = ""
                 st.session_state[warn_key] = ""
                 st.session_state[state_key] = ""
@@ -322,8 +321,7 @@ def render_ai_oic_insight(context: Dict[str, Any], board_key: str) -> None:
                     else:
                         st.session_state[state_key] = text
 
-        insight = (st.session_state.get(state_key) or "").strip()
-        err_msg = (st.session_state.get(err_key) or "").strip()
-        warn_msg = (st.session_state.get(warn_key) or "").strip()
-
+    insight = (st.session_state.get(state_key) or "").strip()
+    err_msg = (st.session_state.get(err_key) or "").strip()
+    warn_msg = (st.session_state.get(warn_key) or "").strip()
     _render_insight_panel(insight, err_msg, warn_msg)

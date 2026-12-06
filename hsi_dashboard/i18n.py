@@ -37,6 +37,10 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
 
 **近月 / 次月 / 季月** 各算牆位；阻力與支撐中心大致對齊時標 **共振**。
 
+**4b. 成交額方向分佈（流量）**
+
+每盤另有一張 **成交額 / 成交量按行權價（每檔 200 點）** 的雙向柱：**LC+SP 看漲（上）/ LP+SC 看跌（下）**。用 A/B/X（主動買 / 賣 / 中性）拆當日成交，回答「資金今天打去哪」；**與 OIC 存量互補、不可相加**。無逐筆時以合約價漲跌 + r 近似，開通港股期權 LV2 後可讀真實逐筆。
+
 **5. 技術與紫微**
 
 日 K：RSI、SMA89；**9:15–9:30** 僅觀察。紫微為人工備忘，交叉驗證，非下單依據。
@@ -50,6 +54,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "opend_host": "OpenD Host",
         "opend_port": "OpenD Port",
         "buy_ratio": "主動買佔比 r（無逐筆時假設）",
+        "buy_ratio_hint": "拖動 r 會即時更新下方表格 **流向標籤** 與多空佔比；r=50% 時為 ΔOI+價格矩陣（LC/SC/SP/LP）。",
         "save_snap": "刷新後保存今日 OI 快照",
         "ziwei_header": "紫微斗數 · 十二宮",
         "ziwei_placeholder": "例：12/5 行權 22000 LP 觀察",
@@ -151,6 +156,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "ai_expander": "🤖 智能解讀",
         "ai_disclaimer": "**免責**：以下由大語言模型根據當前看板數據生成，僅供學習與情景討論，**不構成投資建議或下單指令**；請自行止損與合規判斷。",
         "ai_no_key": "請在 `.streamlit/secrets.toml` 或 Streamlit Cloud Secrets 設定 `DEEPSEEK_API_KEY`（可選 `ENABLE_AI_INSIGHT=true`）。",
+        "ai_stale_r": "主動買佔比 **r** 已變更，先前解讀已清除；請重新點 **生成本盤智能解讀**（將按新 r 與流向標籤生成）。",
         "ai_btn": "生成本盤智能解讀",
         "ai_loading": "智能分析中…",
         "ai_fail": "智能解讀失敗：{err}",
@@ -186,6 +192,33 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "hint_bounce": "價格貼近 Put 牆且 RSI 超賣，可關注反彈機會（需自行設止損）。",
         "hint_neutral": "RSI14={rsi:.1f}，收盤相對 SMA89 {diff:.0f} 點。",
         "flow_close": "平倉",
+        "turnover_section": "成交額方向分佈（A/B/X 資金流）",
+        "turnover_how_expander": "如何看成交額方向分佈圖",
+        "turnover_how_body": """
+- **左軸上方（看漲側）**：**LC 買認購** + **SP 賣認沽**；**下方（看跌側）**：**LP 買認沽** + **SC 賣認購**。按行權價每 **200 點** 一檔堆疊。
+- **這是「流量」不是「存量」**：用當日 **成交額 / 成交量** 計算，回答「今天資金往哪個價位打」，與上方 OIC（持倉存量）互補；兩者可用作相關性對照，但不能相加。
+- **方向來源**：若 OpenD 具備 **港股期權 LV2**，可讀逐筆 **A/B/X（主動買 / 主動賣 / 中性）** 真實佔比；目前默認用 **合約價漲跌 + 側欄 r** 近似（見下方說明）。中性盤以 C/P Neutral 顯示。
+- **LC-SP / LP-SC 對照表**：每檔的 **LC−SP** 與 **LP−SC** 淨額；括號表示負值。正數越大代表該側主導越強。
+- **非買賣信號**：只描述成交結構，請配合 OIC 牆、技術面與止損。
+""",
+        "turnover_metric": "統計口徑",
+        "turnover_value_turnover": "成交額（港元）",
+        "turnover_value_volume": "成交量（張）",
+        "turnover_chart_title": "{board} 成交額方向分佈 · 每檔 {step} 點",
+        "turnover_caption": "看漲側（LC+SP）{bull} · 看跌側（LP+SC）{bear} · 中性 {neutral}",
+        "turnover_net_title": "LC−SP vs LP−SC 淨額對照（按行權價）",
+        "turnover_col_lc_sp": "LC−SP 淨額",
+        "turnover_col_lp_sc": "LP−SC 淨額",
+        "turnover_empty": "此盤無成交數據。",
+        "turnover_axis_turnover": "成交額（港元）",
+        "turnover_axis_volume": "成交量（張）",
+        "turnover_lc": "LC 買認購",
+        "turnover_sp": "SP 賣認沽",
+        "turnover_lp": "LP 買認沽",
+        "turnover_sc": "SC 賣認購",
+        "turnover_cn": "C 中性",
+        "turnover_pn": "P 中性",
+        "turnover_proxy_note": "方向為近似值：目前以合約價漲跌 + 主動買佔比 r 推算 A/B/X（非真實逐筆）。如 OpenD 已開通港股期權 LV2，可升級為真實逐筆 A/B/X。",
     },
     "en": {
         "page_title": "HSI Options Monthly Strategy Board",
@@ -215,6 +248,10 @@ Monthly HSI options swing view: open interest by strike reveals **Call walls (re
 
 Near / next / quarter month walls aligned → **resonance** flag.
 
+**4b. Turnover direction (flow)**
+
+Each board also shows **turnover / volume by strike (200-pt buckets)** as diverging bars: **LC+SP bullish (up) / LP+SC bearish (down)**. It splits today's trades with A/B/X (aggressive buy/sell/neutral) — "where money went today". **Complements OIC stock; never add them.** Without ticks, direction is proxied by contract price change + r; HK option LV2 enables true A/B/X.
+
 **5. Technicals & Zi Wei**
 
 Daily RSI, SMA89; **9:15–9:30** HK open: observe only. Zi Wei notes are manual cross-check, not signals.
@@ -228,6 +265,7 @@ Lagged OI, no ticks; use your own risk controls.
         "opend_host": "OpenD Host",
         "opend_port": "OpenD Port",
         "buy_ratio": "Active-buy ratio r (if no ticks)",
+        "buy_ratio_hint": "Moving r updates table flow tags and bull ratio instantly; at 50% uses ΔOI+price tags.",
         "save_snap": "Save today’s OI snapshot after refresh",
         "ziwei_header": "Zi Wei · twelve palaces",
         "ziwei_placeholder": "e.g. 12/5 strike 22000 LP watch",
@@ -335,6 +373,7 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "ai_expander": "🤖 AI insight",
         "ai_disclaimer": "**Disclaimer**: LLM output from dashboard data only; **not investment advice or orders**. Use your own stops and compliance checks.",
         "ai_no_key": "Set `DEEPSEEK_API_KEY` in `.streamlit/secrets.toml` or Streamlit Cloud Secrets (`ENABLE_AI_INSIGHT=true` optional).",
+        "ai_stale_r": "**Active-buy ratio r** changed; previous insight was cleared. Click **Generate AI read** again to use the new r and flow tags.",
         "ai_btn": "Generate AI read for this board",
         "ai_loading": "Analyzing…",
         "ai_fail": "AI insight failed: {err}",
@@ -370,6 +409,33 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "hint_bounce": "Near Put wall + oversold RSI — watch bounce (set your own stop).",
         "hint_neutral": "RSI14={rsi:.1f}; close vs SMA89 {diff:.0f} pts.",
         "flow_close": "Close",
+        "turnover_section": "Turnover direction distribution (A/B/X flow)",
+        "turnover_how_expander": "How to read the turnover distribution",
+        "turnover_how_body": """
+- **Above zero (bullish)**: **LC long call** + **SP short put**; **below zero (bearish)**: **LP long put** + **SC short call**. Stacked in **200-point** strike buckets.
+- **Flow, not stock**: built from today's **turnover / volume** — answers "where did money go today". Complements the OIC chart above (stock/positioning); use them for correlation, never add them together.
+- **Direction source**: with HK option **LV2** on OpenD, real tick **A/B/X** (aggressive buy / sell / neutral) shares can be used; by default direction is proxied by **contract price change + sidebar r** (see note). Neutral ticks show as C/P Neutral.
+- **LC-SP / LP-SC table**: per-bucket **LC−SP** and **LP−SC** net values; parentheses mean negative. Larger magnitude = stronger dominance on that side.
+- **Not a signal**: describes trade structure only; combine with OIC walls, technicals and stops.
+""",
+        "turnover_metric": "Metric",
+        "turnover_value_turnover": "Turnover (HKD)",
+        "turnover_value_volume": "Volume (contracts)",
+        "turnover_chart_title": "{board} turnover direction · {step}-pt buckets",
+        "turnover_caption": "Bullish (LC+SP) {bull} · Bearish (LP+SC) {bear} · Neutral {neutral}",
+        "turnover_net_title": "LC−SP vs LP−SC net by strike",
+        "turnover_col_lc_sp": "LC−SP net",
+        "turnover_col_lp_sc": "LP−SC net",
+        "turnover_empty": "No turnover data for this board.",
+        "turnover_axis_turnover": "Turnover (HKD)",
+        "turnover_axis_volume": "Volume (contracts)",
+        "turnover_lc": "LC long call",
+        "turnover_sp": "SP short put",
+        "turnover_lp": "LP long put",
+        "turnover_sc": "SC short call",
+        "turnover_cn": "Call neutral",
+        "turnover_pn": "Put neutral",
+        "turnover_proxy_note": "Direction is proxied by contract price change + active-buy ratio r (not real tick data). With HK option LV2 enabled on OpenD, this can be upgraded to true A/B/X tick shares.",
     },
 }
 

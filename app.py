@@ -14,6 +14,7 @@ import streamlit as st
 
 from hsi_dashboard.algorithm import (
     ResonanceResult,
+    apply_flow_tags,
     bullish_bearish_score,
     detect_resonance,
     walls_dataframe,
@@ -43,12 +44,20 @@ from hsi_dashboard.market_pipeline import DashboardData, load_dashboard_data
 from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal, timing_hint
 from hsi_dashboard.theory_sidebar import render_theory_sidebar
 from hsi_dashboard.ziwei_twelve import render_ziwei_section
+from hsi_dashboard.turnover_flow import (
+    build_flow_frame,
+    flow_totals,
+    net_table,
+    turnover_flow_chart,
+)
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
 
 _DASHBOARD_KEY = "dashboard_data"
 _DASHBOARD_CTX_KEY = "dashboard_ctx"
+_AI_STALE_R_KEY = "ai_stale_due_r"
+_BUY_RATIO_SLIDER_KEY = "buy_ratio_slider"
 
 st.set_page_config(page_title="恆指期權月度策略看板", layout="wide", page_icon="📊")
 
@@ -66,6 +75,12 @@ def _clear_ai_insight_state() -> None:
             or key.startswith("ai_warn::")
         ):
             del st.session_state[key]
+
+
+def _clear_ai_for_r_change() -> None:
+    """Streamlit slider on_change: user moved r → drop cached AI text."""
+    _clear_ai_insight_state()
+    st.session_state[_AI_STALE_R_KEY] = True
 
 
 def _empty_dashboard(endpoint: str) -> DashboardData:
@@ -257,6 +272,68 @@ def delta_oi_heatmap(df: pd.DataFrame, spot: float, title: str) -> Tuple[go.Figu
     return fig, use_delta
 
 
+_TURNOVER_VALUE_KEY = "turnover_flow_value"
+_TURNOVER_STEP = 200.0
+
+
+def _flow_labels() -> dict:
+    return {
+        "LC": t("turnover_lc"),
+        "SP": t("turnover_sp"),
+        "LP": t("turnover_lp"),
+        "SC": t("turnover_sc"),
+        "C_NEUTRAL": t("turnover_cn"),
+        "P_NEUTRAL": t("turnover_pn"),
+        "strike": t("chart_strike"),
+    }
+
+
+def render_turnover_flow_section(
+    df: pd.DataFrame, board: str, buy_ratio: float, value_col: str
+) -> None:
+    """A/B/X turnover distribution + LC-SP vs LP-SC net table (one board)."""
+    st.markdown(f"**{t('turnover_section')}**")
+    with st.expander(t("turnover_how_expander"), expanded=False):
+        render_note(t("turnover_how_body"))
+
+    axis = t("turnover_axis_volume") if value_col == "volume" else t("turnover_axis_turnover")
+
+    flow = build_flow_frame(df, buy_ratio, value_col=value_col, strike_step=_TURNOVER_STEP)
+    st.plotly_chart(
+        turnover_flow_chart(
+            flow,
+            t("turnover_chart_title", board=board, step=int(_TURNOVER_STEP)),
+            _flow_labels(),
+            value_axis=axis,
+        ),
+        use_container_width=True,
+    )
+    totals = flow_totals(flow)
+    render_note(
+        t(
+            "turnover_caption",
+            bull=f"{totals['bullish']:,.0f}",
+            bear=f"{totals['bearish']:,.0f}",
+            neutral=f"{totals['neutral']:,.0f}",
+        )
+    )
+
+    st.markdown(f"**{t('turnover_net_title')}**")
+    table = net_table(flow)
+    if table.empty:
+        st.caption(t("turnover_empty"))
+        return
+    shown = table.rename(
+        columns={
+            "strike_price": t("chart_strike"),
+            "lc_sp": t("turnover_col_lc_sp"),
+            "lp_sc": t("turnover_col_lp_sc"),
+        }
+    )
+    st.dataframe(shown, use_container_width=True, height=280)
+    st.caption(t("turnover_proxy_note"))
+
+
 def render_metrics(spot: float, walls_list: List, resonance: ResonanceResult):
     primary = walls_list[0] if walls_list else None
     pt = t("points")
@@ -294,7 +371,17 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
         st.text_input(t("opend_host"), value=host, disabled=True)
         st.number_input(t("opend_port"), value=port, disabled=True)
         st.caption(t("connect_ecs_hint"))
-    buy_ratio = st.sidebar.slider(t("buy_ratio"), 0.0, 1.0, 0.5, 0.05)
+    if _BUY_RATIO_SLIDER_KEY not in st.session_state:
+        st.session_state[_BUY_RATIO_SLIDER_KEY] = 0.5
+    buy_ratio = st.sidebar.slider(
+        t("buy_ratio"),
+        min_value=0.0,
+        max_value=1.0,
+        step=0.05,
+        key=_BUY_RATIO_SLIDER_KEY,
+        on_change=_clear_ai_for_r_change,
+    )
+    st.sidebar.caption(t("buy_ratio_hint"))
     st.sidebar.markdown("---")
     render_ziwei_section()
     st.sidebar.caption(t("sidebar_foot", mult=CONTRACT_MULTIPLIER))
@@ -355,7 +442,7 @@ def main():
 
     spot = data.spot
     boards = data.boards
-    processed = data.processed
+    processed = [apply_flow_tags(df, buy_ratio) for df in data.processed]
     walls_list = data.walls_list
     resonance = data.resonance
 
@@ -365,13 +452,24 @@ def main():
         render_note(t("resonance_banner"))
     render_note(f"**{resonance_text(resonance)}**")
     bull_ratio = bullish_bearish_score(processed[0], buy_ratio)
-    render_note(t("bull_caption", r=f"{buy_ratio:.0%}", bull=f"{bull_ratio:.1%}"))
+    has_doi = (processed[0]["delta_oi"].fillna(0) != 0).any() if not processed[0].empty else False
+    bull_text = f"{bull_ratio:.1%}" if has_doi else "—（ΔOI 皆 0，請勾選保存 OI 快照後次日刷新）"
+    render_note(t("bull_caption", r=f"{buy_ratio:.0%}", bull=bull_text))
 
     kline = data.kline
     hint = timing_hint(kline, spot, walls_list[0].nearest_support if walls_list else None)
     tech_hint = ""
     if hint.get("detail_key"):
         tech_hint = t(hint["detail_key"], **hint.get("detail_args", {}))
+
+    # Shared metric selector for all three boards (single widget key).
+    flow_choice = st.radio(
+        t("turnover_metric"),
+        options=[t("turnover_value_turnover"), t("turnover_value_volume")],
+        key=_TURNOVER_VALUE_KEY,
+        horizontal=True,
+    )
+    flow_value_col = "volume" if flow_choice == t("turnover_value_volume") else "turnover"
 
     tab_labels = [f"{board_label(b.label)} ({b.strike_time[:10]})" for b in boards]
     tabs = st.tabs(tab_labels)
@@ -406,6 +504,9 @@ def main():
                 st.write(", ".join(f"{x:,.0f}" for x in walls.resistance_strikes) or "—")
                 st.markdown(t("top_put"))
                 st.write(", ".join(f"{x:,.0f}" for x in walls.support_strikes) or "—")
+            st.markdown("---")
+            render_turnover_flow_section(df, bl, buy_ratio, flow_value_col)
+            st.markdown("---")
             st.markdown(f"**{t('heatmap_section')}**")
             heat_fig, used_delta = delta_oi_heatmap(df, spot, t("chart_heat_title", board=bl))
             if not used_delta:

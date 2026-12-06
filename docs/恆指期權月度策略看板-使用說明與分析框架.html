@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>恆指期權月度策略看板：使用說明與分析框架</title>
+  <style>
+    :root { --text: #1a1a1a; --muted: #555; --accent: #b91c1c; --bg: #fafafa; --card: #fff; --border: #e5e5e5; }
+    * { box-sizing: border-box; }
+  body { font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; line-height: 1.65; color: var(--text); background: var(--bg); margin: 0; padding: 2rem 1rem; }
+    .wrap { max-width: 820px; margin: 0 auto; background: var(--card); padding: 2.5rem 3rem; border: 1px solid var(--border); border-radius: 8px; }
+    h1 { font-size: 1.75rem; border-bottom: 3px solid var(--accent); padding-bottom: 0.5rem; margin-top: 0; }
+    h2 { font-size: 1.35rem; margin-top: 2rem; color: #0f172a; }
+    h3 { font-size: 1.1rem; margin-top: 1.5rem; }
+    p, li { font-size: 1rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 2rem; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.95rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-weight: 600; }
+    code { background: #f1f5f9; padding: 0.15rem 0.35rem; border-radius: 4px; font-size: 0.9em; }
+    pre { background: #f8fafc; border: 1px solid var(--border); padding: 1rem; overflow-x: auto; border-radius: 6px; }
+    .note { background: #fff7ed; border-left: 4px solid #ea580c; padding: 0.75rem 1rem; margin: 1rem 0; }
+    .disclaimer { background: #fef2f2; border-left: 4px solid var(--accent); padding: 0.75rem 1rem; margin: 1.5rem 0; font-size: 0.95rem; }
+    ul { padding-left: 1.35rem; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .wrap { border: none; box-shadow: none; padding: 1rem; }
+      .no-print { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="no-print note">提示：在瀏覽器中使用 <strong>Ctrl+P</strong> 可列印或「另存為 PDF」；Word 可直接開啟本 HTML 另存為 .docx。</p>
+
+    <h1>恆指期權月度策略看板：使用說明與分析框架</h1>
+    <p class="meta">版本：2026-12-06 · 純看板不下單 · 數據來源：富途 OpenD（實盤）或演示數據</p>
+
+    <h2>一、這個 App 是什麼</h2>
+    <p><strong>純數據看板，沒有下單功能。</strong>從富途 OpenD 拉取恆指與 <strong>近月 / 次月 / 季月</strong> 三盤期權，用持倉與行權價分佈找出 <strong>Call 牆（阻力）</strong>、<strong>Put 牆（支撐）</strong>，再輔以 <strong>ΔOI 流向標籤</strong>、<strong>三盤共振</strong>、日 K 技術面，以及可選的 <strong>智能解讀</strong> 與 <strong>紫微備忘</strong>。</p>
+    <p>定位是 <strong>月度波段與區間判斷的輔助工具</strong>，不是自動交易系統。</p>
+
+    <h3>系統架構（簡圖）</h3>
+    <pre>手機 / 電腦瀏覽器
+    │  http://&lt;ECS公網IP&gt;:8501
+    ▼
+阿里云 ECS — Streamlit 看板（hsi-streamlit）
+    │  127.0.0.1:11111（僅本機，勿對公網開放）
+    ▼
+    Futu OpenD（hsi-opend）— 已登錄牛牛帳號
+    ▼
+    富途行情服務器</pre>
+
+    <h2>二、怎麼用（日常流程）</h2>
+
+    <h3>2.1 打開看板</h3>
+    <ul>
+      <li>電腦或手機瀏覽器：打開部署地址（例如 <code>http://115.29.227.169:8501</code>）。</li>
+      <li><strong>iPhone</strong>：Safari 打開 → 分享 →「添加到主屏幕」。</li>
+      <li><strong>Android</strong>：Chrome → 選單 →「添加到主屏幕」。</li>
+    </ul>
+
+    <h3>2.2 更新數據</h3>
+    <ol>
+      <li>首次進入或隔了很久：<strong>Ctrl+F5</strong>（手機可關分頁再開）。</li>
+      <li>點頂部 <strong>「🔄 手動刷新數據」</strong>。</li>
+      <li>等待約 <strong>30 秒～2 分鐘</strong>（拉三盤期權鏈，請勿連續狂點）。</li>
+      <li>側欄若顯示「行情已更新 · 時間 · endpoint」表示本次刷新成功。</li>
+    </ol>
+    <div class="note">設計上 <strong>不會一進頁就自動長時間拉數</strong>，避免頁面被卡住；需主動點刷新。</div>
+
+    <h3>2.3 頁面怎麼讀（由上而下）</h3>
+    <table>
+      <thead><tr><th>區域</th><th>作用</th></tr></thead>
+      <tbody>
+        <tr><td>頂部指標</td><td>恆指現價、最近 Call 牆、最近 Put 牆、三盤是否共振</td></tr>
+        <tr><td>說明文字</td><td>阻力/支撐中心離散點數、近月多空佔比等</td></tr>
+        <tr><td>三個分頁</td><td>近月 / 次月 / 季月，各一張 OIC 期權牆圖</td></tr>
+        <tr><td>圖左</td><td>「如何看 OIC 期權牆圖」；可選「🤖 智能解讀」</td></tr>
+        <tr><td>圖右</td><td>Top Call / Top Put 牆位列表</td></tr>
+        <tr><td><strong>成交額方向分佈</strong></td><td>每檔 200 點，LC+SP 看漲在上、LP+SC 看跌在下；可切換成交額 / 成交量；附 LC−SP vs LP−SC 淨額對照表</td></tr>
+        <tr><td>熱力圖</td><td>有昨日 OI 快照時顯示 ΔOI；否則暫以 OI 著色</td></tr>
+        <tr><td>表格</td><td>行權價、OI、OIC、ΔOI、流向標籤等</td></tr>
+        <tr><td>技術面</td><td>恆指日 K、RSI、SMA89；9:15–9:30 偏「只觀察」</td></tr>
+        <tr><td>頁腳</td><td>香港時間、是否過 9:30、實盤或演示數據</td></tr>
+      </tbody>
+    </table>
+
+    <h3>2.4 側欄常用選項</h3>
+    <table>
+      <thead><tr><th>項目</th><th>說明</th></tr></thead>
+      <tbody>
+        <tr><td>📘 理論與系統說明</td><td>與本文分析框架一致</td></tr>
+        <tr><td>主動買佔比 r</td><td>無逐筆時用於近似 A/B/X；滑動即時更新流向標籤與成交額分佈</td></tr>
+        <tr><td>連接與模式</td><td>OpenD 位址；演示數據開關（ECS 實盤一般關閉）</td></tr>
+        <tr><td>主動買佔比 r</td><td>無逐筆成交時的假設，用於進階拆分思路</td></tr>
+        <tr><td>保存今日 OI 快照</td><td>刷新成功後寫入本地快照，<strong>次日</strong> 可計算 ΔOI</td></tr>
+        <tr><td>紫微斗數 · 十二宮</td><td>手動備忘，交叉驗證，非買賣信號</td></tr>
+      </tbody>
+    </table>
+
+    <h3>2.5 ECS 重啟後要做什麼</h3>
+    <p><strong>一般不用做任何事。</strong>開機後 <code>hsi-opend</code> 與 <code>hsi-streamlit</code> 會自動啟動；請等 1～2 分鐘再開網頁並手動刷新。</p>
+    <p>僅在異常時 SSH 維護：<code>systemctl restart hsi-opend</code> / <code>systemctl start hsi-streamlit</code>。</p>
+
+    <h3>2.6 本機如何連（簡表）</h3>
+    <table>
+      <thead><tr><th>方式</th><th>做法</th></tr></thead>
+      <tbody>
+        <tr><td>A. 只當瀏覽器（推薦）</td><td>直接開 <code>:8501</code>，手動刷新</td></tr>
+        <tr><td>B. 本機跑看板 + ECS 行情</td><td><code>ssh -L 11111:127.0.0.1:11111 root@ECS</code>，本機 <code>streamlit run app.py</code>，Secrets 設 <code>FUTU_HOST=127.0.0.1</code></td></tr>
+        <tr><td>C. 本機 Windows OpenD</td><td>本機 OpenD 登錄 + 本機 Streamlit，不依賴 ECS</td></tr>
+      </tbody>
+    </table>
+
+    <h2>三、整體分析理論</h2>
+
+    <h3>3.1 策略視角</h3>
+    <p>觀察資金在行權價上的 <strong>持倉堆積</strong>：</p>
+    <ul>
+      <li>現價 <strong>上方</strong> Call 持倉厚 → <strong>阻力（Call 牆）</strong>。</li>
+      <li>現價 <strong>下方</strong> Put 持倉厚 → <strong>支撐（Put 牆）</strong>。</li>
+    </ul>
+    <p>牆與牆之間常偏 <strong>賣方收租</strong>（標籤 SP/SC 等）；<strong>有效突破牆</strong> 時思路可轉 <strong>買方順勢</strong>（LC/LP）。實際下單與止損須自行判斷。</p>
+
+    <h3>3.2 核心指標</h3>
+    <table>
+      <thead><tr><th>名稱</th><th>計算 / 含義</th></tr></thead>
+      <tbody>
+        <tr><td>OI</td><td>未平倉量；披露常為 T-1</td></tr>
+        <tr><td><strong>OIC</strong></td><td>OI × 最新價 × <strong>50</strong>（港元）</td></tr>
+        <tr><td><strong>ΔOI</strong></td><td>今日 OI − 昨日快照 OI</td></tr>
+        <tr><td><strong>牆</strong></td><td>現價上方 OIC Top Call；下方 Top Put</td></tr>
+        <tr><td>合約乘數</td><td>50（恆指期權）</td></tr>
+      </tbody>
+    </table>
+
+    <h3>3.3 如何看 OIC 期權牆圖</h3>
+    <ul>
+      <li><strong>紅色向上柱</strong>：該行權價 Call 的 OIC，越高阻力越厚。</li>
+      <li><strong>綠色向下柱</strong>：Put OIC，越高支撐越厚。</li>
+      <li><strong>虛線現價</strong>：現價上方最高 Call 柱多為 Call 牆；下方最高 Put 為 Put 牆。</li>
+      <li><strong>範圍</strong>：現價左右約各 30 檔（50 點步長）；僅 OI&gt;0 的檔位畫柱。</li>
+      <li>牆表示持倉分佈，<strong>不保證</strong>價格一定止步。</li>
+    </ul>
+
+    <h3>3.4 主力方向標籤（無逐筆時）</h3>
+    <p>富途普通行情無逐筆主動買賣，採 <strong>ΔOI + 合約價漲跌</strong> 簡化矩陣：</p>
+    <table>
+      <thead><tr><th>情況</th><th>Call</th><th>Put</th></tr></thead>
+      <tbody>
+        <tr><td>ΔOI &gt; 0，價漲</td><td><strong>LC</strong></td><td><strong>LP</strong></td></tr>
+        <tr><td>ΔOI &gt; 0，價跌</td><td><strong>SC</strong></td><td><strong>SP</strong></td></tr>
+        <tr><td>ΔOI &lt; 0</td><td colspan="2">平倉</td></tr>
+      </tbody>
+    </table>
+    <p>側欄 <strong>r（主動買佔比）</strong> 用於進階資金拆分假設（見專案說明文檔）。</p>
+
+    <h3>3.5 成交額方向分佈（流量，與 OIC 互補）</h3>
+    <p><strong>OIC 是存量</strong>（OI × 價格 × 50，天然含多空兩邊）；<strong>成交額方向分佈是流量</strong>，用當日 <strong>A/B/X（主動買 / 主動賣 / 中性）</strong> 把成交額拆成方向後按行權價（每檔 200 點）畫成雙向柱：</p>
+    <ul>
+      <li><strong>上方看漲側</strong>：<code>LC</code> 買認購（漲）+ <code>SP</code> 賣認沽（跌不動）。</li>
+      <li><strong>下方看跌側</strong>：<code>LP</code> 買認沽（跌）+ <code>SC</code> 賣認購（漲不動）。</li>
+      <li>A/B% 只反映<strong>成交量 / 額</strong>，不代表平倉合約；可與 OIC 存量做<strong>相關性對照</strong>，但兩者不可相加。</li>
+      <li>每盤均附 <strong>LC−SP vs LP−SC 淨額對照表</strong>（括號為負值），與朋友的試算表一致。</li>
+      <li>目前無逐筆時，以<strong>合約價漲跌 + 側欄 r</strong> 近似 A/B/X；如 OpenD 已開通<strong>港股期權 LV2</strong>，資料表帶入 <code>a_pct/b_pct/x_pct</code> 即自動改用真實逐筆。</li>
+    </ul>
+    <div class="note">檢測 LV2 權限：在 ECS 執行 <code>python scripts/check_option_tick_permission.py</code>；或在富途 App「我的 → 行情權限」查看「港股期權期貨」是否具備逐筆成交。注意 API 權限與 App 權限不完全相同。</div>
+
+    <h3>3.6 三盤共振</h3>
+    <p><strong>近月、次月、季月</strong> 各算牆位；若阻力與支撐中心大致對齊（預設容差約 <strong>250 點</strong>），頂部「三盤共振」為 <strong>是</strong>，表示多到期月在相近價位堆倉，區間可信度提示上調，仍非保證不突破。</p>
+
+    <h3>3.7 技術面</h3>
+    <ul>
+      <li>日 K：收盤、SMA89、RSI14。</li>
+      <li>貼近 Put 牆且 RSI 超賣等，可能出現「關注反彈」類文字（需自設止損）。</li>
+      <li><strong>9:15–9:30</strong>：開盤博弈，預設只觀察、不出方向。</li>
+    </ul>
+
+    <h3>3.8 智能解讀（可選）</h3>
+    <p>依當前牆位、共振、技術提示呼叫大語言模型（如 DeepSeek）生成摘要；失敗時可回退本地規則解讀。<strong>僅供學習討論，不構成投資建議。</strong></p>
+
+    <h3>3.9 紫微備忘（可選）</h3>
+    <p>看板不自動排盤；於十二宮手標吉/凶/觀望與流日備忘，與牆位、共振交叉驗證。命盤大限年齡與期權行權價勿混淆。</p>
+
+    <h2>四、建議閱讀順序（一次完整分析）</h2>
+    <ol>
+      <li>手動刷新 → 現價與最近 Call/Put 牆距離。</li>
+      <li>三盤共振與阻力/支撐離散說明。</li>
+      <li>近月：OIC 圖、Top 牆、熱力圖與表內 ΔOI、流向。</li>
+      <li>對照次月、季月結構。</li>
+      <li>技術面與開盤時段提示。</li>
+      <li>可選智能解讀；紫微僅個人備忘。</li>
+    </ol>
+
+    <div class="disclaimer">
+      <strong>免責與邊界</strong>：數據有延遲；OI 常 T-1；無逐筆故流向為模型近似；牆為持倉分佈非價格預言。請自行止損、合規，並遵守富途用戶協議。本看板不提供下單接口。
+    </div>
+
+    <p class="meta">文件路徑：專案 <code>docs/</code> 目錄 · 與 Streamlit 側欄「理論與系統說明」互補</p>
+  </div>
+</body>
+</html>
