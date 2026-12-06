@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import signal
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -10,7 +9,6 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from hsi_dashboard.config import opend_connect_timeout
 from hsi_dashboard.algorithm import (
     ResonanceResult,
     attach_oi_delta,
@@ -60,26 +58,7 @@ def _fetch_market_timed(
 ) -> Tuple[float, List[BoardExpiry], List[pd.DataFrame], pd.DataFrame, Optional[str]]:
     if use_mock:
         return fetch_market_data(host, port, use_mock=True)
-    timeout = opend_connect_timeout()
-    def _on_alarm(_signum, _frame):  # pragma: no cover - Linux ECS only
-        raise TimeoutError("opend_fetch")
-
-    seconds = max(timeout, 90)
-    previous = signal.signal(signal.SIGALRM, _on_alarm)
-    signal.alarm(seconds)
-    try:
-        return fetch_market_data(host, port, use_mock=False)
-    except TimeoutError:
-        return (
-            0.0,
-            [],
-            [],
-            pd.DataFrame(),
-            t("fetch_timeout", host=host, port=port, seconds=seconds),
-        )
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
+    return fetch_market_data(host, port, use_mock=False)
 
 
 def load_dashboard_data(

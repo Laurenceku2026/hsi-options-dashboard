@@ -49,20 +49,39 @@ def label_flow_simple(row: pd.Series) -> str:
     return "SP" if not up else "LP"
 
 
-def label_flow_full(row: pd.Series, buy_ratio: float = 0.5) -> str:
-    """Document formula with assumed主动买占比 r (no tick data)."""
+def label_flow_for_ratio(row: pd.Series, buy_ratio: float = 0.5) -> str:
+    """
+    Flow tag for display; reacts to sidebar r without re-fetch.
+    r≈0.5: price+ΔOI matrix (label_flow_simple). Else:主动买占比 split LC/SC or LP/SP.
+    """
     d_oi = row["delta_oi"]
     if d_oi == 0:
         return "—"
+    if d_oi < 0:
+        return "CLOSE"
     r = min(max(buy_ratio, 0.0), 1.0)
-    dm = abs(row["delta_money_strike"])
-    if d_oi > 0:
-        if row["option_type"] == "CALL":
-            return f"LC+SC({r:.0%})" if r not in (0, 1) else ("LC" if r >= 0.5 else "SC")
-        return f"LP+SP({r:.0%})" if r not in (0, 1) else ("LP" if r >= 0.5 else "SP")
+    if abs(r - 0.5) < 0.001:
+        return label_flow_simple(row)
     if row["option_type"] == "CALL":
-        return "认购平空/平多"
-    return "认沽平空/平多"
+        buy_side, sell_side = "LC", "SC"
+    else:
+        buy_side, sell_side = "LP", "SP"
+    if r >= 1.0:
+        return buy_side
+    if r <= 0.0:
+        return sell_side
+    return f"{buy_side}+{sell_side}({r:.0%})"
+
+
+def label_flow_full(row: pd.Series, buy_ratio: float = 0.5) -> str:
+    """Alias for doc / legacy; same as label_flow_for_ratio."""
+    return label_flow_for_ratio(row, buy_ratio)
+
+
+def apply_flow_tags(df: pd.DataFrame, buy_ratio: float) -> pd.DataFrame:
+    out = df.copy()
+    out["flow_tag"] = out.apply(lambda row: label_flow_for_ratio(row, buy_ratio), axis=1)
+    return out
 
 
 def find_walls(df: pd.DataFrame, spot: float, top_n: int = 3) -> WallSummary:
@@ -79,7 +98,8 @@ def find_walls(df: pd.DataFrame, spot: float, top_n: int = 3) -> WallSummary:
 def walls_dataframe(df: pd.DataFrame, spot: float) -> pd.DataFrame:
     labeled = compute_oic_columns(attach_oi_delta(df, None)) if "delta_oi" not in df.columns else df
     labeled = compute_oic_columns(labeled) if "oic_hkd" not in labeled.columns else labeled
-    labeled["flow_tag"] = labeled.apply(label_flow_simple, axis=1)
+    if "flow_tag" not in labeled.columns:
+        labeled["flow_tag"] = labeled.apply(label_flow_simple, axis=1)
     cols = [
         "code",
         "option_type",
