@@ -57,6 +57,7 @@ from hsi_dashboard.turnover_flow import (
     turnover_flow_chart,
 )
 from hsi_dashboard.tick_flow import tick_coverage_state, tick_source_summary
+from hsi_dashboard.auth import ensure_authenticated, render_admin_gear
 from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
 
@@ -523,7 +524,13 @@ def show_fetch_status(data: DashboardData, use_mock: bool) -> None:
 
 def main():
     inject_dashboard_typography()
-    render_title_and_lang()
+    # Full-site gate: without a valid session only the login portal renders.
+    if not ensure_authenticated():
+        return
+    gear_col = render_title_and_lang(with_gear=True)
+    if gear_col is not None:
+        with gear_col:
+            render_admin_gear()
     render_note(t("app_caption"))
 
     use_mock, save_snap, buy_ratio, host, port, r_state_slot = sidebar_controls()

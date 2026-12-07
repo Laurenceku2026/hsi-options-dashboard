@@ -324,6 +324,46 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "abx_col_volume": "成交量",
         "abx_col_source": "來源",
         "abx_legend": "C Com 配色（Excel）：LC / SP 看漲側橙色；LP / SC 看跌側藍色；NEUTRAL 灰色。A+B+X 恆為 100%，口徑跟隨上方「成交額 / 成交量」切換。",
+        "login_title": "登入 · 恆指期權月度策略看板",
+        "login_hint": "本看板僅供授權使用者，請輸入帳號與密碼。",
+        "login_username": "帳號",
+        "login_password": "密碼",
+        "login_remember": "記住我（12 小時）",
+        "login_submit": "登入",
+        "login_failed": "帳號或密碼錯誤，或帳號已停用。",
+        "login_locked": "嘗試次數過多，請於 {seconds} 秒後再試。",
+        "login_no_admin": "尚未建立管理員帳號；請在伺服器執行 scripts/init_admin.py。",
+        "login_file_corrupt": "使用者資料檔無法讀取，已拒絕登入以保護系統；請檢查伺服器上的 data/users.json。",
+        "login_footer": "帳號資料存放於本機伺服器，密碼以 PBKDF2 雜湊保存；請勿在公用電腦勾選「記住我」。",
+        "admin_panel_title": "管理員設定",
+        "admin_signed_in": "已登入：{user}（{role}）",
+        "admin_last_login": "上次登入：{ts}",
+        "role_admin": "管理員",
+        "role_viewer": "檢視者",
+        "admin_change_pw": "修改密碼",
+        "admin_old_pw": "目前密碼",
+        "admin_new_pw": "新密碼（至少 8 位）",
+        "admin_new_pw_confirm": "確認新密碼",
+        "admin_save_pw": "更新密碼",
+        "admin_pw_saved": "密碼已更新；其他裝置的舊登入已失效。",
+        "admin_pw_mismatch": "兩次輸入的新密碼不一致。",
+        "admin_user_mgmt": "使用者管理",
+        "admin_add_user": "新增使用者（管理員手動建立）",
+        "admin_new_username": "新帳號",
+        "admin_new_user_pw": "初始密碼",
+        "admin_new_user_role": "角色",
+        "admin_add_submit": "建立帳號",
+        "admin_add_done": "已建立 {user}",
+        "admin_no_self_signup": "不提供公開註冊；僅管理員可於此新增帳號。",
+        "admin_logout": "登出",
+        "admin_security_note": "密碼與工作階段 token 不寫入程式碼或 Git；建議透過 HTTPS 存取。",
+        "admin_err_bad_username": "帳號需為 3–64 位英數字或 _-.@",
+        "admin_err_short_password": "密碼至少 8 位。",
+        "admin_err_bad_role": "角色無效。",
+        "admin_err_exists": "帳號已存在。",
+        "admin_err_wrong_old_password": "目前密碼不正確。",
+        "admin_err_no_user": "找不到使用者。",
+        "admin_err_users_file_corrupt": "使用者資料檔損毀。",
     },
     "en": {
         "page_title": "HSI Options Monthly Strategy Board",
@@ -643,6 +683,46 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "abx_col_volume": "Volume",
         "abx_col_source": "Source",
         "abx_legend": "C Com colours (in Excel): LC / SP bullish orange; LP / SC bearish blue; NEUTRAL grey. A+B+X always equals 100% and follows the turnover / volume selector above.",
+        "login_title": "Sign in · HSI options board",
+        "login_hint": "Authorised users only. Enter your account and password.",
+        "login_username": "Username",
+        "login_password": "Password",
+        "login_remember": "Remember me (12 hours)",
+        "login_submit": "Sign in",
+        "login_failed": "Invalid username or password, or account disabled.",
+        "login_locked": "Too many attempts. Try again in {seconds} seconds.",
+        "login_no_admin": "No admin account yet; run scripts/init_admin.py on the server.",
+        "login_file_corrupt": "User store is unreadable, sign-in refused to protect the system; check data/users.json on the server.",
+        "login_footer": "Accounts live on this server; passwords are PBKDF2 hashes. Avoid 'Remember me' on shared computers.",
+        "admin_panel_title": "Administrator",
+        "admin_signed_in": "Signed in: {user} ({role})",
+        "admin_last_login": "Last sign-in: {ts}",
+        "role_admin": "Admin",
+        "role_viewer": "Viewer",
+        "admin_change_pw": "Change password",
+        "admin_old_pw": "Current password",
+        "admin_new_pw": "New password (min 8 chars)",
+        "admin_new_pw_confirm": "Confirm new password",
+        "admin_save_pw": "Update password",
+        "admin_pw_saved": "Password updated; sessions on other devices are invalidated.",
+        "admin_pw_mismatch": "New passwords do not match.",
+        "admin_user_mgmt": "User management",
+        "admin_add_user": "Add user (admin only)",
+        "admin_new_username": "New username",
+        "admin_new_user_pw": "Initial password",
+        "admin_new_user_role": "Role",
+        "admin_add_submit": "Create account",
+        "admin_add_done": "Created {user}",
+        "admin_no_self_signup": "No public sign-up; only an admin can add accounts here.",
+        "admin_logout": "Sign out",
+        "admin_security_note": "Passwords and session tokens never enter code or Git; use HTTPS.",
+        "admin_err_bad_username": "Username must be 3-64 alphanumerics or _-.@",
+        "admin_err_short_password": "Password must be at least 8 characters.",
+        "admin_err_bad_role": "Invalid role.",
+        "admin_err_exists": "Account already exists.",
+        "admin_err_wrong_old_password": "Current password is incorrect.",
+        "admin_err_no_user": "User not found.",
+        "admin_err_users_file_corrupt": "User store is corrupt.",
     },
 }
 
@@ -703,20 +783,34 @@ def board_label(label_key: str) -> str:
     return t(label_key) if label_key in _MESSAGES.get(get_lang(), {}) else label_key
 
 
-def render_title_and_lang() -> None:
+def render_lang_select(key: str = "lang_select") -> None:
+    """Language switch, reusable on the login page and the main header."""
     if "lang" not in st.session_state:
         st.session_state.lang = DEFAULT_LANG
     labels = list(_LANG_LABELS.values())
     keys = list(_LANG_LABELS.keys())
     idx = keys.index(st.session_state.lang) if st.session_state.lang in keys else 0
-    title_col, lang_col = st.columns([5.5, 1])
+    choice = st.selectbox(
+        "language",
+        labels,
+        index=idx,
+        key=key,
+        label_visibility="collapsed",
+    )
+    st.session_state.lang = keys[labels.index(choice)]
+
+
+def render_title_and_lang(with_gear: bool = False):
+    """Render the title row. Optionally return a right-most gear column slot."""
+    if "lang" not in st.session_state:
+        st.session_state.lang = DEFAULT_LANG
+    if with_gear:
+        title_col, lang_col, gear_col = st.columns([5.5, 1, 0.55])
+    else:
+        title_col, lang_col = st.columns([5.5, 1])
+        gear_col = None
     with title_col:
         st.title(t("app_title"))
     with lang_col:
-        choice = st.selectbox(
-            "language",
-            labels,
-            index=idx,
-            label_visibility="collapsed",
-        )
-    st.session_state.lang = keys[labels.index(choice)]
+        render_lang_select(key="main_lang_select")
+    return gear_col
