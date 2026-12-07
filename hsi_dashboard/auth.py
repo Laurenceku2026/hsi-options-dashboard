@@ -393,6 +393,13 @@ def _persist_session() -> None:
         return
     _write_cookie(str(token))
     st.session_state[_SS_COOKIE_WRITTEN] = True
+    # Clean the one-shot URL token so the session string never lingers in the
+    # address bar, browser history or Referer headers.
+    try:
+        if _COOKIE_NAME in st.query_params:
+            del st.query_params[_COOKIE_NAME]
+    except Exception:
+        pass
 
 
 def logout() -> None:
@@ -404,6 +411,11 @@ def logout() -> None:
     ):
         st.session_state.pop(key, None)
     _clear_cookie()
+    try:
+        if _COOKIE_NAME in st.query_params:
+            del st.query_params[_COOKIE_NAME]
+    except Exception:
+        pass
     st.rerun()
 
 
@@ -462,6 +474,16 @@ def _render_login_page() -> None:
                         st.session_state[_SS_FAILS] = 0
                         st.session_state.pop(_SS_LOCK, None)
                         touch_login(username.strip())
+                        # One-shot handoff: if the iframe cookie write is blocked
+                        # by browser policy, the next run can still restore the
+                        # session from the URL, then clears it immediately.
+                        if remember:
+                            try:
+                                st.query_params[_COOKIE_NAME] = st.session_state[
+                                    _SS_TOKEN
+                                ]
+                            except Exception:
+                                pass
                         st.rerun()
                     _register_failure()
                     err_slot.error(t("login_failed"))
