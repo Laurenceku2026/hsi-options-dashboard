@@ -39,7 +39,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
 
 **4b. 成交額方向分佈（流量）**
 
-每盤另有一張 **成交額 / 成交量按行權價（每檔 200 點）** 的雙向柱：**LC+SP 看漲（上）/ LP+SC 看跌（下）**。用 A/B/X（主動買 / 賣 / 中性）拆當日成交，回答「資金今天打去哪」；**與 OIC 存量互補、不可相加**。無逐筆時以合約價漲跌 + r 近似，開通港股期權 LV2 後可讀真實逐筆。
+每盤另有一張 **成交額 / 成交量按行權價（每檔 200 點）** 的雙向柱：**LC+SP 看漲（上）/ LP+SC 看跌（下）**。用 A/B/X（主動買 / 賣 / 中性）拆當日成交，回答「資金今天打去哪」；**與 OIC 存量互補、不可相加**。已開通港股期權 LV2，逐筆讀取真實 A/B/X 佔比；無逐筆樣本的合約才以合約價漲跌 + r 近似。
 
 **5. 技術與紫微**
 
@@ -197,7 +197,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "turnover_how_body": """
 - **左軸上方（看漲側）**：**LC 買認購** + **SP 賣認沽**；**下方（看跌側）**：**LP 買認沽** + **SC 賣認購**。按行權價每 **200 點** 一檔堆疊。
 - **這是「流量」不是「存量」**：用當日 **成交額 / 成交量** 計算，回答「今天資金往哪個價位打」，與上方 OIC（持倉存量）互補；兩者可用作相關性對照，但不能相加。
-- **方向來源**：若 OpenD 具備 **港股期權 LV2**，可讀逐筆 **A/B/X（主動買 / 主動賣 / 中性）** 真實佔比；目前默認用 **合約價漲跌 + 側欄 r** 近似（見下方說明）。中性盤以 C/P Neutral 顯示。
+- **方向來源**：已開通港股期權 LV2 時，逐筆讀取 **A/B/X（主動買 / 主動賣 / 中性）** 真實佔比（按成交額或成交量加權），圖下會標示「真實逐筆」及合約數；個別合約無逐筆樣本時退回 **合約價漲跌 + 側欄 r** 近似。中性盤以 C/P Neutral 顯示。
 - **LC-SP / LP-SC 對照表**：每檔的 **LC−SP** 與 **LP−SC** 淨額；括號表示負值。正數越大代表該側主導越強。
 - **非買賣信號**：只描述成交結構，請配合 OIC 牆、技術面與止損。
 """,
@@ -218,7 +218,9 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "turnover_sc": "SC 賣認購",
         "turnover_cn": "C 中性",
         "turnover_pn": "P 中性",
-        "turnover_proxy_note": "方向為近似值：目前以合約價漲跌 + 主動買佔比 r 推算 A/B/X（非真實逐筆）。如 OpenD 已開通港股期權 LV2，可升級為真實逐筆 A/B/X。",
+        "turnover_proxy_note": "A/B/X 只反映當日成交額 / 成交量（非持倉、非平倉合約），只可與 OIC 存量作相關性對照，不可相加。逐筆最多取最近 1000 筆；無樣本合約以合約價漲跌 + 主動買佔比 r 近似。",
+        "turnover_source_tick": "方向來源：**真實逐筆 A/B/X**（LV2）— 本盤 {real}/{total} 個合約有逐筆樣本，共 {sample:,} 筆。",
+        "turnover_source_proxy": "方向來源：**近似**（合約價漲跌 + 主動買佔比 r）— 本盤無可用逐筆樣本。",
     },
     "en": {
         "page_title": "HSI Options Monthly Strategy Board",
@@ -250,7 +252,7 @@ Near / next / quarter month walls aligned → **resonance** flag.
 
 **4b. Turnover direction (flow)**
 
-Each board also shows **turnover / volume by strike (200-pt buckets)** as diverging bars: **LC+SP bullish (up) / LP+SC bearish (down)**. It splits today's trades with A/B/X (aggressive buy/sell/neutral) — "where money went today". **Complements OIC stock; never add them.** Without ticks, direction is proxied by contract price change + r; HK option LV2 enables true A/B/X.
+Each board also shows **turnover / volume by strike (200-pt buckets)** as diverging bars: **LC+SP bullish (up) / LP+SC bearish (down)**. It splits today's trades with A/B/X (aggressive buy/sell/neutral) — "where money went today". **Complements OIC stock; never add them.** HK option LV2 is enabled, so real tick A/B/X shares are used; contracts without a tick sample fall back to price change + r proxy.
 
 **5. Technicals & Zi Wei**
 
@@ -414,7 +416,7 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "turnover_how_body": """
 - **Above zero (bullish)**: **LC long call** + **SP short put**; **below zero (bearish)**: **LP long put** + **SC short call**. Stacked in **200-point** strike buckets.
 - **Flow, not stock**: built from today's **turnover / volume** — answers "where did money go today". Complements the OIC chart above (stock/positioning); use them for correlation, never add them together.
-- **Direction source**: with HK option **LV2** on OpenD, real tick **A/B/X** (aggressive buy / sell / neutral) shares can be used; by default direction is proxied by **contract price change + sidebar r** (see note). Neutral ticks show as C/P Neutral.
+- **Direction source**: with HK option **LV2** on OpenD, real tick **A/B/X** (aggressive buy / sell / neutral) shares are used (weighted by turnover or volume); a badge below the chart shows the "real tick" source and contract count. Contracts without a tick sample fall back to **contract price change + sidebar r** proxy. Neutral ticks show as C/P Neutral.
 - **LC-SP / LP-SC table**: per-bucket **LC−SP** and **LP−SC** net values; parentheses mean negative. Larger magnitude = stronger dominance on that side.
 - **Not a signal**: describes trade structure only; combine with OIC walls, technicals and stops.
 """,
@@ -435,7 +437,9 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "turnover_sc": "SC short call",
         "turnover_cn": "Call neutral",
         "turnover_pn": "Put neutral",
-        "turnover_proxy_note": "Direction is proxied by contract price change + active-buy ratio r (not real tick data). With HK option LV2 enabled on OpenD, this can be upgraded to true A/B/X tick shares.",
+        "turnover_proxy_note": "A/B/X reflects today's turnover / volume only (not open interest, not closing trades) — correlate with OIC stock, never add them. Up to the latest 1000 ticks are used; contracts without a sample fall back to contract price change + active-buy ratio r.",
+        "turnover_source_tick": "Direction source: **real tick A/B/X** (LV2) — {real}/{total} contracts in this board have tick samples, {sample:,} ticks in total.",
+        "turnover_source_proxy": "Direction source: **proxy** (contract price change + active-buy ratio r) — no usable tick sample for this board.",
     },
 }
 

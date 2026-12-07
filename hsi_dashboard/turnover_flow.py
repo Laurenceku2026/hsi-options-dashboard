@@ -17,7 +17,7 @@ No trading signal is produced here - this is a data visualisation only.
 
 from __future__ import annotations
 
-from typing import Dict, Iterable, Tuple
+from typing import Dict, Iterable, Optional, Tuple
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -65,19 +65,36 @@ def _price_change(row: pd.Series) -> float:
     return last - prev
 
 
-def classify_weights(row: pd.Series, buy_ratio: float) -> Dict[str, float]:
+def _tick_shares(row: pd.Series, value_col: str) -> Optional[Tuple[float, float, float]]:
+    """Read real A/B/X shares for the chosen metric, or None if unavailable.
+
+    Tick columns are added as NaN for contracts without a usable sample, so we
+    must validate the *values* (not just the column names) before using them.
+    """
+    if value_col == "volume":
+        keys = ("a_vol_pct", "b_vol_pct", "x_vol_pct")
+    else:
+        keys = ("a_pct", "b_pct", "x_pct")
+    if not all(k in row.index for k in keys):
+        return None
+    a = max(_safe_float(row.get(keys[0])), 0.0)
+    b = max(_safe_float(row.get(keys[1])), 0.0)
+    x = max(_safe_float(row.get(keys[2])), 0.0)
+    total = a + b + x
+    if total <= 0:
+        return None
+    return a / total, b / total, x / total
+
+
+def classify_weights(row: pd.Series, buy_ratio: float, value_col: str = "turnover") -> Dict[str, float]:
     """Return flow-bucket weights (sum = 1) for one contract row.
 
-    With real A/B/X percentages present, use them directly. Otherwise derive
-    a buy/sell split from the price direction and the sidebar ``r``.
+    Real tick A/B/X shares win when present. Otherwise derive a buy/sell split
+    from the contract price direction and the sidebar ``r`` (proxy mode).
     """
-    if all(k in row for k in ("a_pct", "b_pct", "x_pct")):
-        a = max(_safe_float(row.get("a_pct")), 0.0)
-        b = max(_safe_float(row.get("b_pct")), 0.0)
-        x = max(_safe_float(row.get("x_pct")), 0.0)
-        total = a + b + x
-        if total > 0:
-            a, b, x = a / total, b / total, x / total
+    shares = _tick_shares(row, value_col)
+    if shares is not None:
+        a, b, x = shares
     else:
         r = min(max(_safe_float(buy_ratio), 0.0), 1.0)
         chg = _price_change(row)
@@ -120,7 +137,7 @@ def build_flow_frame(
         work[flow] = 0.0
     for pos, (_, row) in enumerate(work.iterrows()):
         amount = _safe_float(values.iloc[pos])
-        for flow, weight in classify_weights(row, buy_ratio).items():
+        for flow, weight in classify_weights(row, buy_ratio, value_col=value_col).items():
             work.at[pos, flow] = amount * weight
 
     step = float(strike_step) if strike_step else 200.0
@@ -186,14 +203,15 @@ def turnover_flow_chart(
         height=height,
         xaxis_title=labels.get("strike", "Strike"),
         yaxis_title=value_axis,
-        margin=dict(l=64, r=24, t=64, b=64),
+        margin=dict(l=64, r=24, t=64, b=132),
         legend=dict(
             orientation="h",
             xref="paper",
             x=0,
             xanchor="left",
-            y=-0.18,
-            yanchor="top",
+            yref="container",
+            y=0.02,
+            yanchor="bottom",
         ),
         hovermode="x unified",
     )

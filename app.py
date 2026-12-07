@@ -50,6 +50,7 @@ from hsi_dashboard.turnover_flow import (
     net_table,
     turnover_flow_chart,
 )
+from hsi_dashboard.tick_flow import tick_source_summary
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
@@ -317,6 +318,20 @@ def render_turnover_flow_section(
             neutral=f"{totals['neutral']:,.0f}",
         )
     )
+
+    # Source badge: real tick A/B/X vs price+r proxy, per board.
+    src = tick_source_summary([df])
+    if src["real"] > 0:
+        st.caption(
+            t(
+                "turnover_source_tick",
+                real=src["real"],
+                total=src["total"],
+                sample=src["tick_sample"],
+            )
+        )
+    else:
+        st.caption(t("turnover_source_proxy"))
 
     st.markdown(f"**{t('turnover_net_title')}**")
     table = net_table(flow)

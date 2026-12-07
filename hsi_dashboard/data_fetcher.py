@@ -187,6 +187,15 @@ def fetch_market_data(
             snap_all = pd.concat(snap_parts, ignore_index=True)
             chains.append(_normalize_chain_snapshot(chain, snap_all))
 
+        # Real A/B/X from tick-by-tick data (HK option LV2). Failures are
+        # isolated per contract; chains without ticks fall back to price+r proxy.
+        try:
+            from .tick_flow import attach_tick_abx
+
+            attach_tick_abx(ctx, chains)
+        except Exception:
+            pass
+
         kline = pd.DataFrame()
         ret, kdata, _ = ctx.request_history_kline(
             code,
