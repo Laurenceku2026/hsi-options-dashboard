@@ -147,7 +147,7 @@ def build_flow_frame(
 
 
 def net_table(flow: pd.DataFrame) -> pd.DataFrame:
-    """Build the LC-SP / LP-SC net comparison (the friend's table 1)."""
+    """Build the per-strike LC-SP / LP-SC net comparison table."""
     if flow is None or flow.empty:
         return pd.DataFrame(columns=["strike_price", "lc_sp", "lp_sc"])
     out = flow[["strike_price"]].copy()

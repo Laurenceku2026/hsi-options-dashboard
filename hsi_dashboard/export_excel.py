@@ -6,7 +6,7 @@ Sheets
 * One ``<board>_流向`` sheet per board — A/B/X turnover + volume flow by strike.
 * One ``<board>_淨額`` sheet per board — LC−SP vs LP−SC net table.
 * One ``<board>_明細`` sheet per board — contract-level detail (OI/OIC/ΔOI/tags).
-* One ``<board>_ABX`` sheet per board — the friend's contract-level A/B/X +
+* One ``<board>_ABX`` sheet per board — contract-level A/B/X +
   ``C Com`` direction label table, split into CALL / PUT blocks.
 
 Only the in-memory snapshot is exported; nothing is fetched here. The worker
@@ -51,8 +51,8 @@ def _abx_sheet_name(label: str) -> str:
 def _write_abx_sheet(writer, sheet_name: str, table: pd.DataFrame) -> None:
     """Write the contract-level A/B/X table as CALL / PUT blocks with colour.
 
-    Mirrors the reference spreadsheet layout (a block title row, a header row,
-    then one row per contract) and colours the ``C Com`` cells.
+    Writes a block title row, a header row and one row per contract, and
+    colours the ``C Com`` cells.
     """
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter

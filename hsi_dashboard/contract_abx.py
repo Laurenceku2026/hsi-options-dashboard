@@ -1,6 +1,6 @@
-"""Contract-level A/B/X sheet (the friend's hand-filled Excel format).
+"""Contract-level A/B/X + C Com detail sheet.
 
-The original reference spreadsheet lists one row per option code, split into
+The table lists one row per option code, split into
 CALL / PUT blocks, with columns::
 
     Call Code | Call N | A | B | X | C Com
@@ -156,7 +156,7 @@ def split_blocks(table: pd.DataFrame) -> List[Tuple[str, pd.DataFrame]]:
 def label_fill(label: str) -> str:
     """Hex fill for a C Com cell: bullish orange, bearish blue, neutral grey.
 
-    Matches the reference spreadsheet (LC83 orange, SC100 blue).
+    Mirrors the C Com colour convention (LC83 orange, SC100 blue).
     """
     text = str(label or "").upper()
     if text.startswith("LC") or text.startswith("SP"):
