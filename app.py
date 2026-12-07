@@ -528,10 +528,15 @@ def main():
     )
 
     # Excel export: all three boards in one multi-sheet workbook.
-    total_real = sum(tick_source_summary([df])["real"] for df in processed)
+    src_all = tick_source_summary(processed)
     source_text = (
-        t("turnover_source_tick", real=total_real, total="—", sample="—")
-        if total_real > 0
+        t(
+            "turnover_source_tick",
+            real=src_all["real"],
+            total=src_all["total"],
+            sample=src_all["tick_sample"],
+        )
+        if src_all["real"] > 0
         else t("turnover_source_proxy")
     ).replace("**", "")
     try:
