@@ -237,6 +237,46 @@ def build_tri_board_overview(
     return out
 
 
+def build_board_profiles(
+    *,
+    boards,
+    processed: list,
+    walls_list: list,
+    spot: float,
+    value_col: str = "turnover",
+    buy_ratio: float = 0.5,
+    strike_step: float = 200.0,
+) -> list:
+    """Per-board four-dimension detail for the GLOBAL AI read.
+
+    The global read needs each board's own flow / heatmap / OIC numbers,
+    not just the compact overview, so the model can genuinely compare
+    near / next / quarter month instead of only describing the front month.
+    """
+    from hsi_dashboard.i18n import board_label
+    from hsi_dashboard.tick_flow import tick_source_summary
+    from hsi_dashboard.turnover_flow import build_flow_frame
+
+    out = []
+    for board, df, walls in zip(boards, processed, walls_list):
+        flow = build_flow_frame(df, buy_ratio, value_col=value_col, strike_step=strike_step)
+        out.append(
+            {
+                "board": board_label(board.label),
+                "expiry": str(board.strike_time)[:10],
+                "nearest_call_wall": _json_safe(walls.nearest_resistance),
+                "nearest_put_wall": _json_safe(walls.nearest_support),
+                "top_resistance_strikes": [_json_safe(x) for x in walls.resistance_strikes],
+                "top_support_strikes": [_json_safe(x) for x in walls.support_strikes],
+                "flow_profile": _flow_profile(flow, value_col),
+                "heatmap_profile": _heatmap_profile(df, spot),
+                "oic_profile": _top_oic_rows(df, spot),
+                "tick_source": tick_source_summary([df]),
+            }
+        )
+    return out
+
+
 def build_oic_context(
     *,
     board_label: str,
@@ -254,6 +294,8 @@ def build_oic_context(
     value_col: str = "turnover",
     board_overview: Optional[list] = None,
     tick_summary: Optional[Dict[str, int]] = None,
+    board_profiles: Optional[list] = None,
+    scope: str = "board",
 ) -> Dict[str, Any]:
     """Full four-dimension context for the AI read.
 
@@ -261,6 +303,8 @@ def build_oic_context(
     Extra keys are optional so older callers / rule fallback stay compatible.
     """
     return {
+        "scope": scope,
+        "board_profiles": board_profiles or [],
         "board": board_label,
         "expiry": expiry,
         "spot_hsi": float(spot),
@@ -305,6 +349,8 @@ def _system_prompt(lang: str) -> str:
             (3) ΔOI 熱力分佈：heatmap_profile；mode 為 open_interest_fallback 代表無昨日快照
             (4) 技術面擇時：technical_profile（RSI14 / SMA89 / MACD / 時段閘門）與 tri_board_overview（三盤牆位與資金流偏向）
 
+            **scope=global 表示這是一份全局解讀**（不是單一月份）：board_profiles 逐一列出近 / 次 / 季月各自的牆位、flow_profile、heatmap_profile、oic_profile 與逐筆覆蓋，必須逐盤比較、指出哪些盤同向哪些盤分歧；頂層 oic_profile / flow_profile 只是近月主盤，不可當作全部三盤。開頭先點明「全局視角」。
+
             用繁體中文輸出；段首用 **1) …** 粗體標籤（與正文同級字號），不要用 # / ## 標題：
             1) **四維對照解讀**（3–5 句：現價與 Call/Put 牆相對位置 → 資金流方向是否與牆位同向 → ΔOI 增減倉 → 技術面位置；明確指出彼此一致或矛盾之處）
             2) **三盤共振與分歧**（比較近 / 次 / 季月牆位與資金流偏向；若 OIC 存量與 A/B/X 流量矛盾要明講，不要硬湊同一結論）
@@ -322,6 +368,8 @@ def _system_prompt(lang: str) -> str:
         (2) A/B/X traded flow (today's turnover/volume, real LV2 ticks): flow_profile; bullish = LC+SP, bearish = LP+SC
         (3) ΔOI heatmap: heatmap_profile; mode open_interest_fallback means no yesterday snapshot
         (4) Technicals: technical_profile (RSI14 / SMA89 / MACD / session gate) and tri_board_overview
+
+        **scope=global means ONE global read, not a single expiry**: board_profiles lists each of near / next / quarter month with its own walls, flow_profile, heatmap_profile, oic_profile and tick coverage. Compare all three explicitly and name which boards agree or diverge. Top-level oic_profile / flow_profile describe the front month only. Open by stating the global view.
 
         Output in English; bold **1) ...** labels at body size, no # headings:
         1) **Four-dimension read** (3-5 sentences: spot vs Call/Put walls -> whether flow agrees with walls -> ΔOI -> technicals; state agreements AND conflicts)

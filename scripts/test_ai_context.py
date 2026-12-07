@@ -19,6 +19,7 @@ import pandas as pd
 from hsi_dashboard.ai_insight import (  # noqa: E402
     _json_safe,
     _system_prompt,
+    build_board_profiles,
     build_oic_context,
     build_tri_board_overview,
 )
@@ -117,6 +118,45 @@ def main() -> None:
     rule = generate_rule_insight(ctx)
     assert "操作建議" in rule and "無逐筆" not in rule
     assert "A/B/X" in rule and "RSI14" in rule
+
+    # Global read: one context covering all three boards in detail.
+    profiles = build_board_profiles(
+        boards=boards,
+        processed=proc,
+        walls_list=walls,
+        spot=spot,
+        value_col="turnover",
+        buy_ratio=0.5,
+    )
+    assert len(profiles) == 3, len(profiles)
+    for p in profiles:
+        assert {"board", "expiry", "flow_profile", "heatmap_profile", "oic_profile", "tick_source"} <= set(p)
+    gctx = build_oic_context(
+        board_label="三盤全局",
+        expiry=" / ".join(str(b.strike_time)[:10] for b in boards),
+        spot=spot,
+        walls=walls[0],
+        df=proc[0],
+        resonance=resonance,
+        bull_ratio=0.5,
+        buy_ratio=0.5,
+        resonance_line="共振測試",
+        tech_hint="技術提示測試",
+        flow=build_flow_frame(proc[0], 0.5, value_col="turnover"),
+        kline=kline,
+        value_col="turnover",
+        board_overview=overview,
+        tick_summary=tick_source_summary(proc),
+        board_profiles=profiles,
+        scope="global",
+    )
+    assert gctx["scope"] == "global", gctx["scope"]
+    assert len(gctx["board_profiles"]) == 3
+    assert len(_json_safe(gctx)) == len(gctx)
+    gjson = json.dumps(_json_safe(gctx), ensure_ascii=False)
+    assert "board_profiles" in gjson and len(gjson) > len(payload)
+    assert "scope=global" in zh and "scope=global" in en
+    print("global ctx json chars:", len(gjson))
 
     print("CTX json chars:", len(payload))
     print("flow shares:", ctx["flow_profile"]["shares_pct"])

@@ -76,7 +76,8 @@
         <tr><td>頂部指標</td><td>恆指現價、最近 Call 牆、最近 Put 牆、三盤是否共振</td></tr>
         <tr><td>說明文字</td><td>阻力/支撐中心離散點數、近月多空佔比等</td></tr>
         <tr><td>三個分頁</td><td>近月 / 次月 / 季月，各一張 OIC 期權牆圖</td></tr>
-        <tr><td>圖左</td><td>「如何看 OIC 期權牆圖」；可選「🤖 綜合智能解讀（四維 + 三盤 + 操作建議）」</td></tr>
+        <tr><td>頁面頂部</td><td>「手動刷新數據」下方的「成交額 / 成交量」切換，以及<b>唯一一份</b>「🤖 全局綜合智能解讀（四維 + 三盤 + 操作建議）」— 全寬顯示，一次生成、三個分頁共用</td></tr>
+        <tr><td>各分頁圖左</td><td>「如何看 OIC 期權牆圖」</td></tr>
         <tr><td>圖右</td><td>Top Call / Top Put 牆位列表</td></tr>
         <tr><td><strong>成交額方向分佈</strong></td><td>每檔 200 點，LC+SP 看漲在上、LP+SC 看跌在下；可切換成交額 / 成交量；附 LC−SP vs LP−SC 淨額對照表</td></tr>
         <tr><td><strong>合約級 A/B/X 明細</strong></td><td>可展開。逐個合約列出 A 主動買 % / B 主動賣 % / X 中性 % 與 <code>C Com</code> 方向標籤（LC83、SC100 等），分 CALL / PUT 兩區；即朋友手工填寫的那張 Excel，現由 LV2 真實逐筆自動產生</td></tr>
@@ -194,8 +195,8 @@
       <li><strong>9:15–9:30</strong>：開盤博弈，預設只觀察、不出方向。</li>
     </ul>
 
-    <h3>3.9 綜合智能解讀（可選，四維 + 三盤）</h3>
-    <p>點「生成綜合智能解讀」時，看板把<strong>同一時點的四類數據</strong>一併送給大語言模型（如 DeepSeek），不再是只看 OIC 牆圖：</p>
+    <h3>3.9 全局綜合智能解讀（可選，四維 + 三盤）</h3>
+    <p>解讀區塊位於<strong>頁面頂部、「手動刷新數據」下方</strong>，全寬顯示（與「成交額方向分佈」圖同寬）。它是<strong>唯一一份全局解讀</strong>——一次生成、三個分頁共用，不再是每個分頁各看一份；口徑跟隨上方的「成交額 / 成交量」切換。點「生成全局智能解讀」時，看板把<strong>同一時點、三盤各自的四類數據</strong>一併送給大語言模型（如 DeepSeek），不再是只看近月 OIC 牆圖：</p>
     <table>
       <thead><tr><th>維度</th><th>送入的內容</th></tr></thead>
       <tbody>
@@ -203,7 +204,7 @@
         <tr><td>② A/B/X 資金流</td><td>當日成交額（或成交量）方向分佈：LC+SP 看漲側 / LP+SC 看跌側佔比、Top 行權價、LC−SP vs LP−SC 淨額；真實 LV2 逐筆</td></tr>
         <tr><td>③ ΔOI 熱力</td><td>各盤 Call / Put 增減倉 Top 行權價；無昨日快照時標記 fallback</td></tr>
         <tr><td>④ 技術面擇時</td><td>RSI14、SMA89、現價距 SMA89、MACD、是否 9:15–9:30 只觀察</td></tr>
-        <tr><td>⑤ 三盤對照</td><td>近 / 次 / 季月各自的牆位與資金流偏向、逐筆覆蓋合約數</td></tr>
+        <tr><td>⑤ 三盤對照</td><td><code>board_profiles</code>：近 / 次 / 季月<strong>各自</strong>的牆位、flow_profile、heatmap_profile、oic_profile 與逐筆覆蓋合約數；另有 <code>tri_board_overview</code> 精簡對照。模型須逐盤比較、點明哪些盤同向哪些盤分歧</td></tr>
       </tbody>
     </table>
     <p>輸出固定五段：<strong>1) 四維對照解讀</strong>（指出彼此一致或矛盾）、<strong>2) 三盤共振與分歧</strong>（存量與流量矛盾時要明講，不硬湊結論）、<strong>3) 策略傾向</strong>（區間偏 SP/SC；須「突破牆 + 資金流配合 + 技術面不衝突」才轉 LC/LP）、<strong>4) 風險與止損</strong>、<strong>5) 操作建議（假設性情景，非下單指令）</strong>——每條用「若…則…」條件句，具體到行權價區間，並同時引用資金流與技術面作為觸發條件。模型失敗或無正文時自動回退<strong>本地規則解讀</strong>，同樣走四維框架並附操作建議。</p>
