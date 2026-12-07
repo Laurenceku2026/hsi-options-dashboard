@@ -580,6 +580,8 @@ def main():
             render_turnover_flow_section(df, bl, buy_ratio, flow_value_col)
             st.markdown("---")
             st.markdown(f"**{t('heatmap_section')}**")
+            with st.expander(t("heatmap_how_expander"), expanded=False):
+                render_note(t("heatmap_how_body"))
             heat_fig, used_delta = delta_oi_heatmap(df, spot, t("chart_heat_title", board=bl))
             if not used_delta:
                 st.caption(t("heatmap_oi_fallback"))
