@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import textwrap
 from typing import Any, Dict
 
@@ -510,7 +511,21 @@ def t(key: str, **kwargs: Any) -> str:
     if template is None:
         template = _MESSAGES["zh-Hant"].get(key, key)
     template = textwrap.dedent(template).strip() if isinstance(template, str) else template
-    return template.format(**kwargs) if kwargs else template
+    if not kwargs:
+        return template
+    try:
+        return template.format(**kwargs)
+    except (KeyError, IndexError, ValueError, TypeError):
+        # A mismatched value (e.g. "—" into {sample:,}) must never blank the
+        # whole dashboard. Degrade to plain placeholder substitution instead.
+        out = template
+        for name, value in kwargs.items():
+            out = re.sub(
+                r"\{" + re.escape(name) + r"(?::[^}]*)?\}",
+                str(value),
+                out,
+            )
+        return out
 
 
 def board_label(label_key: str) -> str:
