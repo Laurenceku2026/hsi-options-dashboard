@@ -25,7 +25,7 @@ def main() -> None:
     assert len(at.tabs) == 3, len(at.tabs)
     assert len(at.radio) == 1
     assert len(at.get("plotly_chart")) == 10
-    assert len(at.dataframe) == 12
+    assert len(at.dataframe) == 13
     assert len(at.get("download_button")) == 1
     all_exp = [str(e.label) for e in at.get("expander")]
     ai = [
@@ -49,14 +49,22 @@ def main() -> None:
         i for i, s in enumerate(all_exp)
         if "熱力圖" in s or "heatmap" in s.lower()
     ]
+    cross_pos = [
+        i for i, s in enumerate(all_exp)
+        if "宮位" in s or "Palace x data" in s
+    ]
     assert len(heat_pos) == 3, heat_pos
-    assert min(ai_pos) > max(abx_pos + heat_pos), (ai_pos, abx_pos, heat_pos)
+    assert len(cross_pos) == 1, cross_pos
+    assert min(ai_pos) > max(abx_pos + heat_pos + cross_pos), (
+        ai_pos, abx_pos, heat_pos, cross_pos
+    )
     print("RESULT exceptions: 0")
     print("RESULT tabs:", len(at.tabs), "radio:", len(at.radio))
     print("RESULT plotly:", len(at.get("plotly_chart")), "dataframes:", len(at.dataframe))
     print("RESULT AI expanders:", len(ai), "position:", ai_pos, "ABX positions:", abx_pos)
     print("RESULT A/B/X expanders:", len(abx), abx[0])
     print("RESULT heatmap expanders:", len(heat_pos), heat_pos)
+    print("RESULT crosscheck expanders:", len(cross_pos), cross_pos)
     print("RESULT download buttons:", len(at.get("download_button")))
     print("APP UI TESTS PASSED")
 

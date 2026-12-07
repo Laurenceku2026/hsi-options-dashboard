@@ -134,6 +134,7 @@ def build_workbook(
     buy_ratio: float = 0.5,
     strike_step: float = 200.0,
     source: str = "",
+    ziwei_rows: list | None = None,
 ) -> bytes:
     """Return the .xlsx workbook as bytes."""
     walls_by_board: Dict[str, dict] = {}
@@ -184,5 +185,19 @@ def build_workbook(
 
             abx = contract_abx_table(df, value_col=value_col, buy_ratio=buy_ratio)
             _write_abx_sheet(writer, _abx_sheet_name(board.label), abx)
+
+        if ziwei_rows:
+            zrows = [
+                {
+                    t("ziwei_col_palace"): t(f"palace_short_{r['palace']}"),
+                    t("ziwei_col_metric"): t(r["metric"]),
+                    t("ziwei_col_value"): r["value"],
+                    t("ziwei_col_suggest"): t(r["suggested"]),
+                }
+                for r in ziwei_rows
+            ]
+            pd.DataFrame(zrows).to_excel(
+                writer, sheet_name="Ziwei_Crosscheck", index=False
+            )
 
     return buf.getvalue()
