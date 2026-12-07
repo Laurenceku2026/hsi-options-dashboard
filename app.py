@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -407,7 +407,7 @@ def render_metrics(spot: float, walls_list: List, resonance: ResonanceResult):
     c4.metric(t("metric_resonance"), res_label)
 
 
-def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
+def sidebar_controls() -> Tuple[bool, bool, float, str, int, Any]:
     render_theory_sidebar()
     st.sidebar.markdown("---")
     use_mock = effective_use_mock()
@@ -436,11 +436,12 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
         on_change=_clear_ai_for_r_change,
         disabled=bool(cov["disabled"]),
     )
-    st.sidebar.caption(t(f"buy_ratio_state_{cov['state']}", **cov))
+    state_slot = st.sidebar.empty()
+    state_slot.caption(t(f"buy_ratio_state_{cov['state']}", **cov))
     st.sidebar.caption(t("buy_ratio_hint"))
     st.sidebar.caption(t("buy_ratio_legacy_note"))
     st.sidebar.caption(t("sidebar_foot", mult=CONTRACT_MULTIPLIER))
-    return use_mock, True, buy_ratio, host, port
+    return use_mock, True, buy_ratio, host, port, state_slot
 
 
 def render_timing(hint: dict) -> None:
@@ -525,7 +526,7 @@ def main():
     render_title_and_lang()
     render_note(t("app_caption"))
 
-    use_mock, save_snap, buy_ratio, host, port = sidebar_controls()
+    use_mock, save_snap, buy_ratio, host, port, r_state_slot = sidebar_controls()
 
     prev_key = previous_trading_day_key()
     prev_oi = oi_for_date(prev_key) if prev_key else None
@@ -537,6 +538,11 @@ def main():
 
     data: DashboardData = st.session_state[_DASHBOARD_KEY]
     show_fetch_status(data, use_mock)
+    # The sidebar renders before the refresh runs, so repaint the coverage
+    # caption with the freshly loaded chains (no one-frame stale hint).
+    if data.fetched_at and data.processed:
+        cov_now = tick_coverage_state(tick_source_summary(data.processed))
+        r_state_slot.caption(t(f"buy_ratio_state_{cov_now['state']}", **cov_now))
 
     if not data.fetched_at and not data.err:
         st.info(t("click_refresh_prompt"))

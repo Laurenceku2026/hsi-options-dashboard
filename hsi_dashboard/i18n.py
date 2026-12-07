@@ -57,7 +57,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "buy_ratio_hint": "拖動 r 會即時更新下方表格 **流向標籤** 與多空佔比；r=50% 時為 ΔOI+價格矩陣（LC/SC/SP/LP）。",
         "buy_ratio_state_full": "逐筆覆蓋 **{total}/{total}**：全部合約均有真實 A/B/X，此項已停用（r 不生效）。",
         "buy_ratio_state_partial": "逐筆覆蓋 **{real}/{total}**：r 僅作用於 **{missing} 個無逐筆合約** 的 A/B/X 近似。",
-        "buy_ratio_state_none": "本盤無可用逐筆（0/{total}）：A/B/X 全為近似，r 為唯一方向口徑。",
+        "buy_ratio_state_none": "目前無可用逐筆（0/{total}）：A/B/X 全為近似，r 為唯一方向口徑。",
         "buy_ratio_state_empty": "尚未載入數據；點「🔄 手動刷新數據」後顯示逐筆覆蓋狀態。",
         "buy_ratio_legacy_note": "另：r 仍會影響「流向標籤」與「多空佔比」— 兩者為 ΔOI 舊算法，與 A/B/X 口徑不同，僅供對照。",
         "save_snap": "刷新後保存今日 OI 快照",
