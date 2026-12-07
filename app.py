@@ -40,6 +40,7 @@ from hsi_dashboard.ui_typography import (
     render_note,
 )
 from hsi_dashboard.ai_insight import (
+    build_board_profiles,
     build_oic_context,
     build_tri_board_overview,
     render_ai_oic_insight,
@@ -492,21 +493,15 @@ def main():
     walls_list = data.walls_list
     resonance = data.resonance
 
-    render_metrics(spot, walls_list, resonance)
-
-    if resonance.aligned:
-        render_note(t("resonance_banner"))
-    render_note(f"**{resonance_text(resonance)}**")
-    bull_ratio = bullish_bearish_score(processed[0], buy_ratio)
-    has_doi = (processed[0]["delta_oi"].fillna(0) != 0).any() if not processed[0].empty else False
-    bull_text = f"{bull_ratio:.1%}" if has_doi else "—（ΔOI 皆 0，請勾選保存 OI 快照後次日刷新）"
-    render_note(t("bull_caption", r=f"{buy_ratio:.0%}", bull=bull_text))
-
     kline = data.kline
     hint = timing_hint(kline, spot, walls_list[0].nearest_support if walls_list else None)
     tech_hint = ""
     if hint.get("detail_key"):
         tech_hint = t(hint["detail_key"], **hint.get("detail_args", {}))
+
+    bull_ratio = bullish_bearish_score(processed[0], buy_ratio)
+    has_doi = (processed[0]["delta_oi"].fillna(0) != 0).any() if not processed[0].empty else False
+    bull_text = f"{bull_ratio:.1%}" if has_doi else "—（ΔOI 皆 0，請勾選保存 OI 快照後次日刷新）"
 
     # Shared metric selector for all three boards (single widget key).
     flow_choice = st.radio(
@@ -517,7 +512,8 @@ def main():
     )
     flow_value_col = "volume" if flow_choice == t("turnover_value_volume") else "turnover"
 
-    # Four-dimension AI context: built once, reused by every board's AI read.
+    # ONE global four-dimension AI read, placed at the top next to the
+    # manual-refresh controls (full page width, not inside the 2:1 tab column).
     board_overview = build_tri_board_overview(
         boards=boards,
         processed=processed,
@@ -526,6 +522,44 @@ def main():
         buy_ratio=buy_ratio,
         strike_step=_TURNOVER_STEP,
     )
+    board_profiles = build_board_profiles(
+        boards=boards,
+        processed=processed,
+        walls_list=walls_list,
+        spot=spot,
+        value_col=flow_value_col,
+        buy_ratio=buy_ratio,
+        strike_step=_TURNOVER_STEP,
+    )
+    global_ctx = build_oic_context(
+        board_label=t("ai_global_board"),
+        expiry=" / ".join(str(b.strike_time)[:10] for b in boards),
+        spot=spot,
+        walls=walls_list[0],
+        df=processed[0],
+        resonance=resonance,
+        bull_ratio=bull_ratio,
+        buy_ratio=buy_ratio,
+        resonance_line=resonance_text(resonance),
+        tech_hint=tech_hint,
+        flow=build_flow_frame(
+            processed[0], buy_ratio, value_col=flow_value_col, strike_step=_TURNOVER_STEP
+        ),
+        kline=kline,
+        value_col=flow_value_col,
+        board_overview=board_overview,
+        tick_summary=tick_source_summary(processed),
+        board_profiles=board_profiles,
+        scope="global",
+    )
+    render_ai_oic_insight(global_ctx, "global")
+
+    render_metrics(spot, walls_list, resonance)
+
+    if resonance.aligned:
+        render_note(t("resonance_banner"))
+    render_note(f"**{resonance_text(resonance)}**")
+    render_note(t("bull_caption", r=f"{buy_ratio:.0%}", bull=bull_text))
 
     # Excel export: all three boards in one multi-sheet workbook.
     src_all = tick_source_summary(processed)
@@ -579,26 +613,6 @@ def main():
                     use_container_width=True,
                 )
                 render_note(oic_strike_summary(df, spot))
-                ai_ctx = build_oic_context(
-                    board_label=bl,
-                    expiry=board.strike_time[:10],
-                    spot=spot,
-                    walls=walls,
-                    df=df,
-                    resonance=resonance,
-                    bull_ratio=bull_ratio,
-                    buy_ratio=buy_ratio,
-                    resonance_line=resonance_text(resonance),
-                    tech_hint=tech_hint,
-                    flow=build_flow_frame(
-                        df, buy_ratio, value_col=flow_value_col, strike_step=_TURNOVER_STEP
-                    ),
-                    kline=kline,
-                    value_col=flow_value_col,
-                    board_overview=board_overview,
-                    tick_summary=tick_source_summary([df]),
-                )
-                render_ai_oic_insight(ai_ctx, board.label)
             with right:
                 st.markdown(t("top_call"))
                 st.write(", ".join(f"{x:,.0f}" for x in walls.resistance_strikes) or "—")

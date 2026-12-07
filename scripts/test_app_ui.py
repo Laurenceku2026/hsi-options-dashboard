@@ -27,8 +27,13 @@ def main() -> None:
     assert len(at.get("plotly_chart")) == 10
     assert len(at.dataframe) == 12
     assert len(at.get("download_button")) == 1
-    ai = [e.label for e in at.get("expander") if "綜合智能解讀" in str(e.label) or "Combined AI read" in str(e.label)]
-    assert len(ai) == 3, ai
+    ai = [
+        e.label
+        for e in at.get("expander")
+        if "全局綜合智能解讀" in str(e.label) or "Global AI read" in str(e.label)
+    ]
+    # ONE global read at the top, NOT one per board tab.
+    assert len(ai) == 1, ai
     print("RESULT exceptions: 0")
     print("RESULT tabs:", len(at.tabs), "radio:", len(at.radio))
     print("RESULT plotly:", len(at.get("plotly_chart")), "dataframes:", len(at.dataframe))
