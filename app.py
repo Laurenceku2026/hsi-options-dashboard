@@ -512,48 +512,6 @@ def main():
     )
     flow_value_col = "volume" if flow_choice == t("turnover_value_volume") else "turnover"
 
-    # ONE global four-dimension AI read, placed at the top next to the
-    # manual-refresh controls (full page width, not inside the 2:1 tab column).
-    board_overview = build_tri_board_overview(
-        boards=boards,
-        processed=processed,
-        walls_list=walls_list,
-        value_col=flow_value_col,
-        buy_ratio=buy_ratio,
-        strike_step=_TURNOVER_STEP,
-    )
-    board_profiles = build_board_profiles(
-        boards=boards,
-        processed=processed,
-        walls_list=walls_list,
-        spot=spot,
-        value_col=flow_value_col,
-        buy_ratio=buy_ratio,
-        strike_step=_TURNOVER_STEP,
-    )
-    global_ctx = build_oic_context(
-        board_label=t("ai_global_board"),
-        expiry=" / ".join(str(b.strike_time)[:10] for b in boards),
-        spot=spot,
-        walls=walls_list[0],
-        df=processed[0],
-        resonance=resonance,
-        bull_ratio=bull_ratio,
-        buy_ratio=buy_ratio,
-        resonance_line=resonance_text(resonance),
-        tech_hint=tech_hint,
-        flow=build_flow_frame(
-            processed[0], buy_ratio, value_col=flow_value_col, strike_step=_TURNOVER_STEP
-        ),
-        kline=kline,
-        value_col=flow_value_col,
-        board_overview=board_overview,
-        tick_summary=tick_source_summary(processed),
-        board_profiles=board_profiles,
-        scope="global",
-    )
-    render_ai_oic_insight(global_ctx, "global")
-
     render_metrics(spot, walls_list, resonance)
 
     if resonance.aligned:
@@ -643,6 +601,50 @@ def main():
             fig.add_trace(go.Scatter(x=tk["time_key"], y=tk["sma89"], name="SMA89"))
         apply_plotly_layout_defaults(fig, height=380, title=t("kline_title"))
         st.plotly_chart(fig, use_container_width=True)
+
+    st.markdown("---")
+    # ONE global four-dimension AI read, placed at the very bottom of the page:
+    # browse the three boards and technicals first, then generate the read.
+    # Full page width, outside the 2:1 tab column layout.
+    board_overview = build_tri_board_overview(
+        boards=boards,
+        processed=processed,
+        walls_list=walls_list,
+        value_col=flow_value_col,
+        buy_ratio=buy_ratio,
+        strike_step=_TURNOVER_STEP,
+    )
+    board_profiles = build_board_profiles(
+        boards=boards,
+        processed=processed,
+        walls_list=walls_list,
+        spot=spot,
+        value_col=flow_value_col,
+        buy_ratio=buy_ratio,
+        strike_step=_TURNOVER_STEP,
+    )
+    global_ctx = build_oic_context(
+        board_label=t("ai_global_board"),
+        expiry=" / ".join(str(b.strike_time)[:10] for b in boards),
+        spot=spot,
+        walls=walls_list[0],
+        df=processed[0],
+        resonance=resonance,
+        bull_ratio=bull_ratio,
+        buy_ratio=buy_ratio,
+        resonance_line=resonance_text(resonance),
+        tech_hint=tech_hint,
+        flow=build_flow_frame(
+            processed[0], buy_ratio, value_col=flow_value_col, strike_step=_TURNOVER_STEP
+        ),
+        kline=kline,
+        value_col=flow_value_col,
+        board_overview=board_overview,
+        tick_summary=tick_source_summary(processed),
+        board_profiles=board_profiles,
+        scope="global",
+    )
+    render_ai_oic_insight(global_ctx, "global")
 
     now_hk = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M %Z")
     session = t("session_ok") if hk_session_allows_signal() else t("session_wait")

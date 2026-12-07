@@ -66,11 +66,6 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
 
 命盤由 **十二宮** 圍繞而成，再配合 **大限 / 流年 / 流日** 與 **四化** 看時機。**完整排盤需生辰**；本看板 **不自動排盤**，僅用手標 **十二宮 + 中心流日** 做交叉驗證。
 
-**注意**
-
-- 命盤上的 **4–13、14–23…** 是 **十年大限年齡**，不是行權價。
-- **22xxx / 21xxx** 才是期權合約代碼；行權價請寫實際點數（如 22000）。
-
 **十二宮與恆指期權**
 
 | 宮 | 期權常對應視角 |
@@ -305,11 +300,6 @@ Lagged OI, no ticks; use your own risk controls.
 **Zi Wei in brief**
 
 Twelve palaces, luck cycles, daily layers, and four mutations (Lu/Quan/Ke/Ji) frame **timing**. Birth data is required for a real chart; **this app does not auto-chart** — only **manual tags** on a fixed layout (center = daily / mutations note).
-
-**Note**
-
-- **4–13, 14–23…** = 10-year age cycles, not strikes.
-- **22xxx** = contract codes; strikes like 22000.
 
 **Palaces ↔ options (cross-check)**
 
