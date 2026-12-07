@@ -34,10 +34,15 @@ def main() -> None:
     ]
     # ONE global read at the top, NOT one per board tab.
     assert len(ai) == 1, ai
+    # Contract-level A/B/X keep neutral, software-only labels.
+    abx = [str(e.label) for e in at.get("expander") if "A/B/X" in str(e.label)]
+    assert abx, "contract-level A/B/X expander missing"
+    assert all("朋友" not in s and "friend" not in s.lower() for s in abx), abx
     print("RESULT exceptions: 0")
     print("RESULT tabs:", len(at.tabs), "radio:", len(at.radio))
     print("RESULT plotly:", len(at.get("plotly_chart")), "dataframes:", len(at.dataframe))
     print("RESULT AI expanders:", len(ai))
+    print("RESULT A/B/X expanders:", len(abx), abx[0])
     print("RESULT download buttons:", len(at.get("download_button")))
     print("APP UI TESTS PASSED")
 

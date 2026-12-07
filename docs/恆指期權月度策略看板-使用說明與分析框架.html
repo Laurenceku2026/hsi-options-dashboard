@@ -80,7 +80,7 @@
         <tr><td>各分頁圖左</td><td>「如何看 OIC 期權牆圖」</td></tr>
         <tr><td>圖右</td><td>Top Call / Top Put 牆位列表</td></tr>
         <tr><td><strong>成交額方向分佈</strong></td><td>每檔 200 點，LC+SP 看漲在上、LP+SC 看跌在下；可切換成交額 / 成交量；附 LC−SP vs LP−SC 淨額對照表</td></tr>
-        <tr><td><strong>合約級 A/B/X 明細</strong></td><td>可展開。逐個合約列出 A 主動買 % / B 主動賣 % / X 中性 % 與 <code>C Com</code> 方向標籤（LC83、SC100 等），分 CALL / PUT 兩區；即朋友手工填寫的那張 Excel，現由 LV2 真實逐筆自動產生</td></tr>
+        <tr><td><strong>合約級 A/B/X 明細</strong></td><td>可展開。逐個合約列出 A 主動買 % / B 主動賣 % / X 中性 % 與 <code>C Com</code> 方向標籤（LC83、SC100 等），分 CALL / PUT 兩區；由 LV2 真實逐筆數據自動產生</td></tr>
         <tr><td><strong>下載 Excel</strong></td><td>三盤一次滙出多工作表 .xlsx：概覽、各盤資金流、淨額對照、合約明細，以及 <code>D_..._ABX</code> 合約級 A/B/X + C Com 表</td></tr>
         <tr><td>熱力圖</td><td>有昨日 OI 快照時顯示 ΔOI；否則暫以 OI 著色</td></tr>
         <tr><td>表格</td><td>行權價、OI、OIC、ΔOI、流向標籤等</td></tr>
@@ -165,13 +165,13 @@
       <li><strong>上方看漲側</strong>：<code>LC</code> 買認購（漲）+ <code>SP</code> 賣認沽（跌不動）。</li>
       <li><strong>下方看跌側</strong>：<code>LP</code> 買認沽（跌）+ <code>SC</code> 賣認購（漲不動）。</li>
       <li>A/B% 只反映<strong>成交量 / 額</strong>，不代表平倉合約；可與 OIC 存量做<strong>相關性對照</strong>，但兩者不可相加。</li>
-      <li>每盤均附 <strong>LC−SP vs LP−SC 淨額對照表</strong>（括號為負值），與朋友的試算表一致。</li>
+      <li>每盤均附 <strong>LC−SP vs LP−SC 淨額對照表</strong>（括號為負值），與成交額方向分佈圖使用同一組 A/B/X 流向數據。</li>
       <li><strong>已啟用真實逐筆</strong>：OpenD 具備港股期權 LV2，<code>get_rt_ticker</code> 的 <code>ticker_direction</code>（BUY / SELL / NEUTRAL）按成交額與成交量加權成 <code>a_pct/b_pct/x_pct</code>，逐合約自動帶入；僅無逐筆樣本的合約才回退「合約價漲跌 + 側欄 r」近似。逐筆上限為最近 1000 筆／合約。</li>
     </ul>
     <div class="note">LV2 已於 2026-12-07 開盤時段實測確認（真實 BUY / SELL 方向值）。複檢可在 ECS 執行 <code>.venv/bin/python scripts/check_option_tick_permission.py</code>；休市時會無成交樣本，須於開盤後執行。</div>
 
-    <h3>3.6 合約級 A/B/X 明細表（朋友 Excel 格式）</h3>
-    <p>朋友的試算表是<strong>逐合約</strong>列出 <code>Call Code / Call N / A / B / X / C Com</code>，再把富途 App 的主動買賣百分比手抄進去、手算 <code>SC100</code>、<code>LC83</code> 這類方向標籤。看板現在把這一步<strong>全自動化</strong>：</p>
+    <h3>3.6 合約級 A/B/X 明細表</h3>
+    <p>本表以<strong>逐合約</strong>為單位輸出 <code>Code / N / A / B / X / C Com</code> 欄位；A/B/X 由 LV2 逐筆成交方向按成交額或成交量加權計算，<code>C Com</code> 依主導方向自動生成：</p>
     <table>
       <thead><tr><th>欄位</th><th>定義</th></tr></thead>
       <tbody>

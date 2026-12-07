@@ -355,7 +355,7 @@ def render_turnover_flow_section(
         st.dataframe(shown, use_container_width=True, height=280)
     st.caption(t("turnover_proxy_note"))
 
-    # Contract-level A/B/X + C Com sheet: the friend's hand-filled Excel format.
+    # Contract-level A/B/X + C Com detail sheet.
     with st.expander(t("abx_section"), expanded=False):
         render_note(t("abx_how"))
         abx = contract_abx_table(df, value_col=value_col, buy_ratio=buy_ratio)
