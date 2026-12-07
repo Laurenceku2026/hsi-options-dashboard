@@ -51,6 +51,7 @@ from hsi_dashboard.turnover_flow import (
     turnover_flow_chart,
 )
 from hsi_dashboard.tick_flow import tick_source_summary
+from hsi_dashboard.export_excel import build_workbook
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
@@ -485,6 +486,38 @@ def main():
         horizontal=True,
     )
     flow_value_col = "volume" if flow_choice == t("turnover_value_volume") else "turnover"
+
+    # Excel export: all three boards in one multi-sheet workbook.
+    total_real = sum(tick_source_summary([df])["real"] for df in processed)
+    source_text = (
+        t("turnover_source_tick", real=total_real, total="—", sample="—")
+        if total_real > 0
+        else t("turnover_source_proxy")
+    ).replace("**", "")
+    try:
+        xlsx_bytes = build_workbook(
+            lang=st.session_state.lang,
+            spot=spot,
+            boards=boards,
+            processed=processed,
+            walls_list=walls_list,
+            resonance_text=resonance_text,
+            endpoint=data.endpoint,
+            fetched_at=data.fetched_at,
+            value_col=flow_value_col,
+            buy_ratio=buy_ratio,
+            strike_step=_TURNOVER_STEP,
+            source=source_text,
+        )
+        st.download_button(
+            t("export_button"),
+            data=xlsx_bytes,
+            file_name=f"HSI_options_{datetime.now(ZoneInfo('Asia/Hong_Kong')).strftime('%Y%m%d_%H%M')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        st.caption(t("export_caption"))
+    except Exception as exc:
+        st.caption(f"Excel export unavailable: {exc}")
 
     tab_labels = [f"{board_label(b.label)} ({b.strike_time[:10]})" for b in boards]
     tabs = st.tabs(tab_labels)
