@@ -40,29 +40,22 @@ USE_MOCK_DATA = false
 | `FUTU_PORT` | OpenD 端口，默认 `11111` |
 | `UNDERLYING_CODE` | 恒指代码，默认 `HK.800000` |
 | `USE_MOCK_DATA` | `true` = 不连 OpenD，用内置演示数据 |
-| `AUTH_SECRET_KEY` | 会话 token 的 HMAC 签名密钥；ECS 上必填，随机生成，**不要提交到 GitHub** |
+| `AUTH_SECRET_KEY` | （登录功能停用中，当前不读取）未来恢复登录时用作会话 token 的 HMAC 签名密钥，**不要提交到 GitHub** |
 
 无需填写富途账号密码（已在 OpenD 侧登录）。**不要**把账号、密钥写进 GitHub。
 
-## 登录与用户管理（ECS 本地）
+## 访问方式（当前免登录）
 
-全站登录门禁，用户库在 ECS 磁盘 `data/users.json`（PBKDF2 哈希、权限 0600），无 Supabase 等外部身份服务。
+看板目前**公开访问，无需账号密码**：打开 `http://115.29.227.169:8501/` 即可看到全部图表、表格、Excel 下载与全局智能解读。未登录时不再显示登录门户，标题列最右侧也没有 ⚙️ 管理员齿轮，朋友可直接打开试用。
 
-首次部署在服务器上生成管理员账号（明文密码只从环境变量读取，不落盘）：
+`hsi_dashboard/auth.py`（PBKDF2 用户库、HMAC 签名 token、管理员面板）仍保留在仓库中，但**未接入 `app.py`**。这样既能让朋友直接使用，也为日后「注册 / 免费 30 次 / Stripe 专业版」保留可复用基础；恢复门禁只需在 `main()` 重新调用 `ensure_authenticated()` 与 `render_admin_gear()`。
 
-```bash
-cd /opt/hsi-options-dashboard
-HSI_ADMIN_PASSWORD='<admin-password>' .venv/bin/python scripts/init_admin.py \
-    --username <admin-username> --role admin
-```
-
-- 新增用户：同上改 `--username` / `--role viewer`；重置密码加 `--reset`
-- 右上角 ⚙️：登录后修改密码、查看用户、手动新增用户、登出；不提供公开注册
-- 改密码或停用账号会立即让所有旧会话失效；连续 5 次密码错误锁定 60 秒
-- 备份 `data/` 即同时备份用户库与 OI 快照；`users.json`、`.auth_secret`、`*.key/crt` 已在 `.gitignore`
-- 测试：`scripts/test_auth.py`（纯逻辑）、`scripts/test_app_ui.py`（登录门禁 + 已登录首屏）
-
-Nginx + 自签 HTTPS 配置见 `scripts/ecs_setup_https.sh`（443 需在阿里云安全组放行）。
+- ECS 磁盘上原有的 `data/users.json`、`.auth_secret` 不再被读取；两者已在 `.gitignore`，仓库为 public，切勿提交
+- `scripts/test_auth.py` 测的是该模块自身逻辑，仍可通过；`scripts/test_app_ui.py` 现在验证「免登录直达看板」
+- `scripts/init_admin.py` 保留但未启用；日常使用不需要它
+- 备份 `data/` 仍会一并备份 OI 快照
+- 若日后重新启用登录或收费，务必先在阿里云安全组放行 443 并改用可信 HTTPS，避免账号密码走 8501 明文 HTTP
+- Nginx + 自签 HTTPS 配置见 `scripts/ecs_setup_https.sh`（443 需在阿里云安全组放行）
 
 ## 本地运行
 
