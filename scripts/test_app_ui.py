@@ -27,21 +27,29 @@ def main() -> None:
     assert len(at.get("plotly_chart")) == 10
     assert len(at.dataframe) == 12
     assert len(at.get("download_button")) == 1
+    all_exp = [str(e.label) for e in at.get("expander")]
     ai = [
-        e.label
-        for e in at.get("expander")
-        if "全局綜合智能解讀" in str(e.label) or "Global AI read" in str(e.label)
+        s
+        for s in all_exp
+        if "全局綜合智能解讀" in s or "Global AI read" in s
     ]
-    # ONE global read at the top, NOT one per board tab.
+    # ONE global read, NOT one per board tab.
     assert len(ai) == 1, ai
     # Contract-level A/B/X keep neutral, software-only labels.
-    abx = [str(e.label) for e in at.get("expander") if "A/B/X" in str(e.label)]
+    abx = [s for s in all_exp if "A/B/X" in s]
     assert abx, "contract-level A/B/X expander missing"
     assert all("朋友" not in s and "friend" not in s.lower() for s in abx), abx
+    # The global read is the last interactive block on the page.
+    ai_pos = [
+        i for i, s in enumerate(all_exp)
+        if "全局綜合智能解讀" in s or "Global AI read" in s
+    ]
+    abx_pos = [i for i, s in enumerate(all_exp) if "A/B/X" in s]
+    assert min(ai_pos) > max(abx_pos), (ai_pos, abx_pos)
     print("RESULT exceptions: 0")
     print("RESULT tabs:", len(at.tabs), "radio:", len(at.radio))
     print("RESULT plotly:", len(at.get("plotly_chart")), "dataframes:", len(at.dataframe))
-    print("RESULT AI expanders:", len(ai))
+    print("RESULT AI expanders:", len(ai), "position:", ai_pos, "ABX positions:", abx_pos)
     print("RESULT A/B/X expanders:", len(abx), abx[0])
     print("RESULT download buttons:", len(at.get("download_button")))
     print("APP UI TESTS PASSED")
