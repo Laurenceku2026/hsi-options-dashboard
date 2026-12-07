@@ -97,9 +97,8 @@
       <thead><tr><th>項目</th><th>說明</th></tr></thead>
       <tbody>
         <tr><td>📘 理論與系統說明</td><td>與本文分析框架一致</td></tr>
-        <tr><td>主動買佔比 r</td><td>無逐筆時用於近似 A/B/X；滑動即時更新流向標籤與成交額分佈</td></tr>
-        <tr><td>連接與模式</td><td>OpenD 位址；演示數據開關（ECS 實盤一般關閉）</td></tr>
-        <tr><td>主動買佔比 r</td><td>無逐筆成交時的假設，用於進階拆分思路</td></tr>
+        <tr><td>主動買佔比 r</td><td>依<strong>逐筆覆蓋狀態</strong>自適應顯示：全部合約有逐筆時停用並標註 r 不生效；部分覆蓋時標註僅作用於 N 個無逐筆合約；完全無逐筆時提示全為近似。滑動即時更新 A/B/X 近似、流向標籤與多空佔比</td></tr>
+        <tr><td>連接與模式</td><td>唯讀顯示 OpenD 位址與目前模式（實盤 / 演示）；模式由部署端 Secrets 的 <code>USE_MOCK_DATA</code> / <code>ENABLE_LIVE_OPEND</code> 決定，連線由頁頂「🔄 手動刷新數據」觸發，此區本身無可操作控件</td></tr>
         <tr><td>保存今日 OI 快照</td><td>刷新成功後寫入本地快照，<strong>次日</strong> 可計算 ΔOI</td></tr>
         <tr><td>紫微斗數 · 十二宮</td><td>手動備忘，交叉驗證，非買賣信號</td></tr>
       </tbody>
@@ -154,7 +153,7 @@
     <p>每個格子對應一個行權價的 CALL / PUT。有昨日 OI 快照時以 <strong>ΔOI = 今日 OI − 昨日 OI</strong> 的<strong>紅–黃–綠</strong>發散色階著色（增倉偏綠、減倉偏紅，絕對值越大顏色越深）；無快照時自動退回以 <strong>OI</strong> 著色（單色黃–橙–紅），並在圖下提示。視窗與 OIC 牆圖同為現價 ±30 檔、只畫 OI&gt;0 的檔位。熱力圖是<strong>合約口數</strong>，OIC 是<strong>港元存量金額</strong>，兩者只可對照、不可相加。分頁內的「如何看 ΔOI 熱力圖」折叠區有逐點說明。</p>
 
     <h3>3.4 主力方向標籤（無逐筆時）</h3>
-    <p>富途普通行情無逐筆主動買賣，採 <strong>ΔOI + 合約價漲跌</strong> 簡化矩陣：</p>
+    <p>本節為 <strong>ΔOI + 合約價漲跌</strong> 的舊算法流向標籤，不依賴逐筆成交：</p>
     <table>
       <thead><tr><th>情況</th><th>Call</th><th>Put</th></tr></thead>
       <tbody>
@@ -163,7 +162,7 @@
         <tr><td>ΔOI &lt; 0</td><td colspan="2">平倉</td></tr>
       </tbody>
     </table>
-    <p>側欄 <strong>r（主動買佔比）</strong> 用於進階資金拆分假設（見專案說明文檔）。</p>
+    <p>側欄 <strong>r（主動買佔比）</strong> 仍驅動本節的流向標籤與多空佔比；對成交額方向分佈的 A/B/X，則只在<strong>該合約無逐筆樣本</strong>時才作為近似參數。兩者口徑不同，只可對照、不可混用。</p>
 
     <h3>3.5 成交額方向分佈（流量，與 OIC 互補）</h3>
     <p><strong>OIC 是存量</strong>（OI × 價格 × 50，天然含多空兩邊）；<strong>成交額方向分佈是流量</strong>，用當日 <strong>A/B/X（主動買 / 主動賣 / 中性）</strong> 把成交額拆成方向後按行權價（每檔 200 點）畫成雙向柱：</p>

@@ -72,6 +72,15 @@ def main() -> None:
     md = [str(m.value) for m in at.get("markdown")]
     assert any("本節就緒度" in s for s in md), "readiness title missing"
     assert any("缺數據清單" in s for s in md), "missing-data title missing"
+    # Sidebar r: one slider plus a live tick-coverage caption and legacy note.
+    sliders = at.get("slider")
+    assert len(sliders) == 1, len(sliders)
+    assert "主動買佔比 r" in str(sliders[0].label), sliders[0].label
+    caps = [str(c.value) for c in at.get("caption")]
+    assert any(
+        "尚未載入數據" in s or "逐筆覆蓋" in s or "無可用逐筆" in s for s in caps
+    ), "r coverage state caption missing"
+    assert any("舊算法" in s for s in caps), "legacy r note missing"
     print("RESULT exceptions: 0")
     print("RESULT tabs:", len(at.tabs), "radio:", len(at.radio))
     print("RESULT plotly:", len(at.get("plotly_chart")), "dataframes:", len(at.dataframe))
@@ -80,6 +89,7 @@ def main() -> None:
     print("RESULT heatmap expanders:", len(heat_pos), heat_pos)
     print("RESULT crosscheck expanders:", len(cross_pos), cross_pos)
     print("RESULT crosscheck columns:", list(cross_df.columns))
+    print("RESULT r slider:", len(sliders), "disabled:", getattr(sliders[0], "disabled", None))
     print("RESULT download buttons:", len(at.get("download_button")))
     print("APP UI TESTS PASSED")
 

@@ -56,7 +56,7 @@ from hsi_dashboard.turnover_flow import (
     net_table,
     turnover_flow_chart,
 )
-from hsi_dashboard.tick_flow import tick_source_summary
+from hsi_dashboard.tick_flow import tick_coverage_state, tick_source_summary
 from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
 
@@ -419,6 +419,12 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
         st.text_input(t("opend_host"), value=host, disabled=True)
         st.number_input(t("opend_port"), value=port, disabled=True)
         st.caption(t("connect_ecs_hint"))
+    # r is still used for contracts without a tick sample, plus two legacy
+    # ΔOI metrics. Show live coverage instead of hiding the control: only a
+    # full-coverage session makes r truly inert.
+    cached = st.session_state.get(_DASHBOARD_KEY)
+    chains = getattr(cached, "processed", None) if cached is not None else None
+    cov = tick_coverage_state(tick_source_summary(chains or []))
     if _BUY_RATIO_SLIDER_KEY not in st.session_state:
         st.session_state[_BUY_RATIO_SLIDER_KEY] = 0.5
     buy_ratio = st.sidebar.slider(
@@ -428,8 +434,11 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
         step=0.05,
         key=_BUY_RATIO_SLIDER_KEY,
         on_change=_clear_ai_for_r_change,
+        disabled=bool(cov["disabled"]),
     )
+    st.sidebar.caption(t(f"buy_ratio_state_{cov['state']}", **cov))
     st.sidebar.caption(t("buy_ratio_hint"))
+    st.sidebar.caption(t("buy_ratio_legacy_note"))
     st.sidebar.caption(t("sidebar_foot", mult=CONTRACT_MULTIPLIER))
     return use_mock, True, buy_ratio, host, port
 
