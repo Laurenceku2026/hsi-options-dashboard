@@ -50,14 +50,12 @@ map $http_upgrade $connection_upgrade {
 
 server {
     listen 80 default_server;
-    listen [::]:80 default_server;
     server_name _;
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl default_server;
-    listen [::]:443 ssl default_server;
     server_name _;
 
     ssl_certificate     /etc/nginx/ssl/hsi-selfsigned.crt;
