@@ -53,12 +53,30 @@
 
     <h2>二、怎麼用（日常流程）</h2>
 
-    <h3>2.1 打開看板</h3>
+    <h3>2.1 打開看板並登入</h3>
     <ul>
-      <li>電腦或手機瀏覽器：打開部署地址（例如 <code>http://115.29.227.169:8501</code>）。</li>
+      <li>電腦或手機瀏覽器：打開部署地址（<code>https://115.29.227.169/</code>，或過渡期 <code>http://115.29.227.169:8501</code>）。</li>
+      <li><strong>全站需登入</strong>：未登入時只顯示登入門戶，所有圖表、表格、側欄、Excel 下載都不會載入。</li>
+      <li>輸入住於 ECS 本機的帳號密碼；可勾選「記住我（12 小時）」，用瀏覽器 cookie 保持登入。</li>
       <li><strong>iPhone</strong>：Safari 打開 → 分享 →「添加到主屏幕」。</li>
       <li><strong>Android</strong>：Chrome → 選單 →「添加到主屏幕」。</li>
     </ul>
+
+    <h3>2.1b 登入門戶與管理員（用戶管理在 ECS 上）</h3>
+    <p>本看板<strong>不使用 Supabase 等外部身份服務</strong>。參考的賽馬 App 跑在 Streamlit Community Cloud（無持久磁碟、會休眠），用戶資料必須外置；本看板跑在自有 ECS，<code>systemd</code> 常駐且已有 <code>data/</code> 持久目錄，因此用戶庫直接放在伺服器磁碟即可：</p>
+    <table>
+      <thead><tr><th>項目</th><th>說明</th></tr></thead>
+      <tbody>
+        <tr><td>用戶庫</td><td><code>/opt/hsi-options-dashboard/data/users.json</code>，權限 <code>0600</code>；只存 PBKDF2-HMAC-SHA256 鹽與雜湊、角色、啟用狀態、時間，<strong>不存明文密碼</strong></td></tr>
+        <tr><td>右上角 ⚙️</td><td>登入後標題列最右側的齒輪，點開管理員對話框：查看目前帳號與上次登入、修改密碼、登出；admin 另可查看用戶清單與手動新增用戶</td></tr>
+        <tr><td>註冊</td><td><strong>不提供公開註冊</strong>；新帳號只能由管理員在 ⚙️ 內建立，或於伺服器執行 <code>scripts/init_admin.py</code></td></tr>
+        <tr><td>會話</td><td>HMAC-SHA256 簽名 token（含過期時間與密碼雜湊前綴），存於瀏覽器 cookie；<strong>改密碼或停用帳號會立即使既有會話失效</strong>，連續 5 次錯誤鎖定 60 秒</td></tr>
+        <tr><td>簽名密鑰</td><td><code>AUTH_SECRET_KEY</code> 寫在伺服器 <code>.streamlit/secrets.toml</code>；<strong>不進 Git</strong>（倉庫為 public）</td></tr>
+        <tr><td>HTTPS</td><td>Nginx 反代 443 → 本機 8501，附 WebSocket <code>Upgrade</code> 頭；憑證為含 IP SAN 的自簽憑證，瀏覽器首次會警告，需信任後繼續。若有域名可換 Let's Encrypt 消除警告</td></tr>
+        <tr><td>備份</td><td>備份 <code>data/</code> 即同時備份用戶庫與 OI 快照；重啟或 <code>git pull</code> 不會覆蓋用戶庫（已在 <code>.gitignore</code>）</td></tr>
+      </tbody>
+    </table>
+    <div class="note"><strong>安全邊界：</strong>這是單機輕量門禁，不是企業級 IAM。自簽憑證僅加密傳輸、不驗證身份；若 443 未在阿里雲安全組放行，過渡期仍走 <code>8501</code> 明文 HTTP，密碼會以明文過網，請盡快放行 443 並改用 HTTPS。切勿把明文密碼、<code>users.json</code> 或 <code>.auth_secret</code> 提交到 GitHub。</div>
 
     <h3>2.2 更新數據</h3>
     <ol>
@@ -88,6 +106,7 @@
         <tr><td><strong>頁面最下方</strong></td><td><b>唯一一份</b>「🤖 全局綜合智能解讀（四維 + 三盤 + 操作建議）」— 全寬顯示，一次生成、三個分頁共用；從上看完所有圖表後才點擊生成</td></tr>
         <tr><td>側欄紫微</td><td>12 宮雙名顯示（新名為主、舊名小字）；8 項由數據規則自動建議、用戶可覆寫；推 / 穩 / 守姿態卡</td></tr>
         <tr><td>主區對照表</td><td>「宮位 × 數據對照」— 8 項的建議、依據數值、目前標籤、是否一致、<strong>就緒 / 缺數據原因</strong>，表下附「本節就緒度」與「缺數據清單」</td></tr>
+        <tr><td><strong>標題列最右</strong></td><td>⚙️ 管理員齒輪（登入後才出現）— 修改密碼、用戶管理、登出</td></tr>
         <tr><td>頁腳</td><td>香港時間、是否過 9:30、實盤或演示數據</td></tr>
       </tbody>
     </table>

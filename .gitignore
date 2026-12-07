@@ -5,6 +5,15 @@ __pycache__/
 .venv/
 venv/
 data/oi_snapshots.json
+# Local authentication: NEVER commit accounts, hashes or signing keys.
+data/users.json
+data/users.json.tmp
+data/.auth_secret
+data/*.tmp
+# Self-signed TLS material (generated on the server, not in Git).
+*.key
+*.crt
+*.pem
 .DS_Store
 ~$*
 *.jpg

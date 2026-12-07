@@ -40,8 +40,29 @@ USE_MOCK_DATA = false
 | `FUTU_PORT` | OpenD 端口，默认 `11111` |
 | `UNDERLYING_CODE` | 恒指代码，默认 `HK.800000` |
 | `USE_MOCK_DATA` | `true` = 不连 OpenD，用内置演示数据 |
+| `AUTH_SECRET_KEY` | 会话 token 的 HMAC 签名密钥；ECS 上必填，随机生成，**不要提交到 GitHub** |
 
 无需填写富途账号密码（已在 OpenD 侧登录）。**不要**把账号、密钥写进 GitHub。
+
+## 登录与用户管理（ECS 本地）
+
+全站登录门禁，用户库在 ECS 磁盘 `data/users.json`（PBKDF2 哈希、权限 0600），无 Supabase 等外部身份服务。
+
+首次部署在服务器上生成管理员账号（明文密码只从环境变量读取，不落盘）：
+
+```bash
+cd /opt/hsi-options-dashboard
+HSI_ADMIN_PASSWORD='<admin-password>' .venv/bin/python scripts/init_admin.py \
+    --username <admin-username> --role admin
+```
+
+- 新增用户：同上改 `--username` / `--role viewer`；重置密码加 `--reset`
+- 右上角 ⚙️：登录后修改密码、查看用户、手动新增用户、登出；不提供公开注册
+- 改密码或停用账号会立即让所有旧会话失效；连续 5 次密码错误锁定 60 秒
+- 备份 `data/` 即同时备份用户库与 OI 快照；`users.json`、`.auth_secret`、`*.key/crt` 已在 `.gitignore`
+- 测试：`scripts/test_auth.py`（纯逻辑）、`scripts/test_app_ui.py`（登录门禁 + 已登录首屏）
+
+Nginx + 自签 HTTPS 配置见 `scripts/ecs_setup_https.sh`（443 需在阿里云安全组放行）。
 
 ## 本地运行
 
