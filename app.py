@@ -49,6 +49,7 @@ from hsi_dashboard.market_pipeline import DashboardData, load_dashboard_data
 from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal, timing_hint
 from hsi_dashboard.theory_sidebar import render_theory_sidebar
 from hsi_dashboard.ziwei_twelve import render_ziwei_section
+from hsi_dashboard.ziwei_auto import build_ziwei_suggestions
 from hsi_dashboard.turnover_flow import (
     build_flow_frame,
     flow_totals,
@@ -429,8 +430,6 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int]:
         on_change=_clear_ai_for_r_change,
     )
     st.sidebar.caption(t("buy_ratio_hint"))
-    st.sidebar.markdown("---")
-    render_ziwei_section()
     st.sidebar.caption(t("sidebar_foot", mult=CONTRACT_MULTIPLIER))
     return use_mock, True, buy_ratio, host, port
 
@@ -448,6 +447,31 @@ def render_timing(hint: dict) -> None:
         st.info(t("status_no_kline"))
     else:
         st.write(detail)
+
+
+def render_ziwei_crosscheck(ctx: dict) -> None:
+    """Palace x data table (8 auto palaces), placed before the global AI read."""
+    with st.expander(t("ziwei_table_title"), expanded=False):
+        render_note(t("ziwei_table_note"))
+        rows = []
+        for r in ctx["rows"]:
+            suggested = t(r["suggested"])
+            current = st.session_state.get(
+                f"ziwei_palace_{r['palace']}", t("ziwei_mood_neutral")
+            )
+            rows.append(
+                {
+                    t("ziwei_col_palace"): t(f"palace_short_{r['palace']}"),
+                    t("ziwei_col_metric"): t(r["metric"]),
+                    t("ziwei_col_value"): r["value"],
+                    t("ziwei_col_suggest"): suggested,
+                    t("ziwei_col_current"): current,
+                    t("ziwei_col_match"): (
+                        t("ziwei_match_yes") if current == suggested else t("ziwei_match_no")
+                    ),
+                }
+            )
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, height=300)
 
 
 def show_fetch_status(data: DashboardData, use_mock: bool) -> None:
@@ -512,6 +536,23 @@ def main():
     )
     flow_value_col = "volume" if flow_choice == t("turnover_value_volume") else "turnover"
 
+    # Data-driven twelve-palace suggestions (8 palaces; 4 stay manual).
+    ziwei_ctx = build_ziwei_suggestions(
+        processed=processed,
+        walls_list=walls_list,
+        resonance_aligned=resonance.aligned,
+        kline=kline,
+        spot=spot,
+        value_col=flow_value_col,
+        buy_ratio=buy_ratio,
+        strike_step=_TURNOVER_STEP,
+        tick_summary=tick_source_summary(processed),
+        session_ok=hk_session_allows_signal(),
+        has_delta_oi=has_doi,
+    )
+    st.sidebar.markdown("---")
+    render_ziwei_section(ziwei_ctx)
+
     render_metrics(spot, walls_list, resonance)
 
     if resonance.aligned:
@@ -545,6 +586,7 @@ def main():
             buy_ratio=buy_ratio,
             strike_step=_TURNOVER_STEP,
             source=source_text,
+            ziwei_rows=ziwei_ctx["rows"],
         )
         st.download_button(
             t("export_button"),
@@ -603,6 +645,9 @@ def main():
             fig.add_trace(go.Scatter(x=tk["time_key"], y=tk["sma89"], name="SMA89"))
         apply_plotly_layout_defaults(fig, height=380, title=t("kline_title"))
         st.plotly_chart(fig, use_container_width=True)
+
+    st.markdown("---")
+    render_ziwei_crosscheck(ziwei_ctx)
 
     st.markdown("---")
     # ONE global four-dimension AI read, placed at the very bottom of the page:
