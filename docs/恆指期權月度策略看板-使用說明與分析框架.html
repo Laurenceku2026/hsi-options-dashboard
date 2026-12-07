@@ -76,7 +76,7 @@
         <tr><td>頂部指標</td><td>恆指現價、最近 Call 牆、最近 Put 牆、三盤是否共振</td></tr>
         <tr><td>說明文字</td><td>阻力/支撐中心離散點數、近月多空佔比等</td></tr>
         <tr><td>三個分頁</td><td>近月 / 次月 / 季月，各一張 OIC 期權牆圖</td></tr>
-        <tr><td>圖左</td><td>「如何看 OIC 期權牆圖」；可選「🤖 智能解讀」</td></tr>
+        <tr><td>圖左</td><td>「如何看 OIC 期權牆圖」；可選「🤖 綜合智能解讀（四維 + 三盤 + 操作建議）」</td></tr>
         <tr><td>圖右</td><td>Top Call / Top Put 牆位列表</td></tr>
         <tr><td><strong>成交額方向分佈</strong></td><td>每檔 200 點，LC+SP 看漲在上、LP+SC 看跌在下；可切換成交額 / 成交量；附 LC−SP vs LP−SC 淨額對照表</td></tr>
         <tr><td><strong>合約級 A/B/X 明細</strong></td><td>可展開。逐個合約列出 A 主動買 % / B 主動賣 % / X 中性 % 與 <code>C Com</code> 方向標籤（LC83、SC100 等），分 CALL / PUT 兩區；即朋友手工填寫的那張 Excel，現由 LV2 真實逐筆自動產生</td></tr>
@@ -194,8 +194,20 @@
       <li><strong>9:15–9:30</strong>：開盤博弈，預設只觀察、不出方向。</li>
     </ul>
 
-    <h3>3.9 智能解讀（可選）</h3>
-    <p>依當前牆位、共振、技術提示呼叫大語言模型（如 DeepSeek）生成摘要；失敗時可回退本地規則解讀。<strong>僅供學習討論，不構成投資建議。</strong></p>
+    <h3>3.9 綜合智能解讀（可選，四維 + 三盤）</h3>
+    <p>點「生成綜合智能解讀」時，看板把<strong>同一時點的四類數據</strong>一併送給大語言模型（如 DeepSeek），不再是只看 OIC 牆圖：</p>
+    <table>
+      <thead><tr><th>維度</th><th>送入的內容</th></tr></thead>
+      <tbody>
+        <tr><td>① OIC 存量</td><td>Call / Put 牆位、Top OIC 堆積、三盤共振、近月多空佔比</td></tr>
+        <tr><td>② A/B/X 資金流</td><td>當日成交額（或成交量）方向分佈：LC+SP 看漲側 / LP+SC 看跌側佔比、Top 行權價、LC−SP vs LP−SC 淨額；真實 LV2 逐筆</td></tr>
+        <tr><td>③ ΔOI 熱力</td><td>各盤 Call / Put 增減倉 Top 行權價；無昨日快照時標記 fallback</td></tr>
+        <tr><td>④ 技術面擇時</td><td>RSI14、SMA89、現價距 SMA89、MACD、是否 9:15–9:30 只觀察</td></tr>
+        <tr><td>⑤ 三盤對照</td><td>近 / 次 / 季月各自的牆位與資金流偏向、逐筆覆蓋合約數</td></tr>
+      </tbody>
+    </table>
+    <p>輸出固定五段：<strong>1) 四維對照解讀</strong>（指出彼此一致或矛盾）、<strong>2) 三盤共振與分歧</strong>（存量與流量矛盾時要明講，不硬湊結論）、<strong>3) 策略傾向</strong>（區間偏 SP/SC；須「突破牆 + 資金流配合 + 技術面不衝突」才轉 LC/LP）、<strong>4) 風險與止損</strong>、<strong>5) 操作建議（假設性情景，非下單指令）</strong>——每條用「若…則…」條件句，具體到行權價區間，並同時引用資金流與技術面作為觸發條件。模型失敗或無正文時自動回退<strong>本地規則解讀</strong>，同樣走四維框架並附操作建議。</p>
+    <div class="note">鐵律：A/B/X 是當日成交流量、OIC 是存量，只能相關性對照、<strong>不可相加</strong>；逐筆僅最近 1000 筆／合約；ΔOI 全 0 時可信度下降。<strong>僅供學習與情景討論，不構成投資建議或下單指令；不提供倉位大小、收益承諾或代客下單。</strong></div>
 
     <h3>3.10 紫微備忘（可選）</h3>
     <p>看板不自動排盤；於十二宮手標吉/凶/觀望與流日備忘，與牆位、共振交叉驗證。命盤大限年齡與期權行權價勿混淆。</p>
