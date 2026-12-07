@@ -7,7 +7,7 @@ import textwrap
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import numpy as np
 import pandas as pd
@@ -22,6 +22,17 @@ from hsi_dashboard.config import (
 )
 from hsi_dashboard.i18n import get_lang, t
 from hsi_dashboard.rule_insight import generate_rule_insight
+from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal
+from hsi_dashboard.turnover_flow import (
+    FLOW_CN,
+    FLOW_LC,
+    FLOW_LP,
+    FLOW_PN,
+    FLOW_SC,
+    FLOW_SP,
+    flow_totals,
+    net_table,
+)
 
 
 def _widget_key(raw: str) -> str:
@@ -75,6 +86,157 @@ def _top_oic_rows(df: pd.DataFrame, spot: float, n: int = 5) -> Dict[str, Any]:
     }
 
 
+def _flow_profile(flow: Optional[pd.DataFrame], value_col: str) -> Dict[str, Any]:
+    """A/B/X turnover distribution - today's traded FLOW (not OI stock)."""
+    if flow is None or flow.empty:
+        return {"available": False, "metric": value_col}
+    totals = flow_totals(flow)
+    grand = sum(totals.values()) or 1.0
+    work = flow.copy()
+    work["bull"] = work[FLOW_LC] + work[FLOW_SP] + work[FLOW_CN]
+    work["bear"] = work[FLOW_LP] + work[FLOW_SC] + work[FLOW_PN]
+
+    def _rows(frame: pd.DataFrame, columns) -> list:
+        return [
+            {
+                "strike": float(r["strike_price"]),
+                **{name: round(float(r[col]), 2) for col, name in columns},
+            }
+            for _, r in frame.iterrows()
+        ]
+
+    net = net_table(flow)
+    net["abs"] = net["lc_sp"].abs() + net["lp_sc"].abs()
+    return {
+        "available": True,
+        "metric": "turnover_hkd" if value_col == "turnover" else "volume_contracts",
+        "bullish_side": "LC + SP",
+        "bearish_side": "LP + SC",
+        "totals": {k: round(float(v), 2) for k, v in totals.items()},
+        "shares_pct": {k: round(float(v) / grand * 100, 1) for k, v in totals.items()},
+        "top_bullish_strikes": _rows(
+            work.nlargest(3, "bull"),
+            ((FLOW_LC, "lc"), (FLOW_SP, "sp"), (FLOW_CN, "c_neutral")),
+        ),
+        "top_bearish_strikes": _rows(
+            work.nlargest(3, "bear"),
+            ((FLOW_LP, "lp"), (FLOW_SC, "sc"), (FLOW_PN, "p_neutral")),
+        ),
+        "net_comparison_top": [
+            {
+                "strike": float(r["strike_price"]),
+                "lc_minus_sp": round(float(r["lc_sp"]), 2),
+                "lp_minus_sc": round(float(r["lp_sc"]), 2),
+            }
+            for _, r in net.nlargest(4, "abs").iterrows()
+        ],
+        "note": "A/B/X = today's turnover/volume split by real LV2 tick direction. FLOW is not OI STOCK: correlate, never add.",
+    }
+
+
+def _heatmap_profile(df: pd.DataFrame, spot: float) -> Dict[str, Any]:
+    """Summarise the ΔOI / OI heatmap by top strike per side."""
+    if df is None or df.empty:
+        return {"available": False}
+    work = df.copy()
+    if "open_interest" in work.columns:
+        work = work[pd.to_numeric(work["open_interest"], errors="coerce").fillna(0) > 0]
+    has_delta = (
+        "delta_oi" in work.columns
+        and float(pd.to_numeric(work["delta_oi"], errors="coerce").fillna(0).abs().sum()) > 0
+    )
+    col = "delta_oi" if has_delta else ("open_interest" if "open_interest" in work.columns else None)
+    if col is None or work.empty or "option_type" not in work.columns:
+        return {"available": False}
+
+    def _top(otype: str) -> list:
+        part = work[work["option_type"].astype(str).str.upper() == otype]
+        if part.empty:
+            return []
+        vals = pd.to_numeric(part[col], errors="coerce").fillna(0)
+        agg = vals.groupby(part["strike_price"]).sum()
+        top = agg.reindex(agg.abs().nlargest(3).index)
+        return [{"strike": float(k), col: round(float(v), 0)} for k, v in top.items()]
+
+    return {
+        "available": True,
+        "mode": "delta_oi" if has_delta else "open_interest_fallback",
+        "delta_oi_available": bool(has_delta),
+        "call_top_strikes": _top("CALL"),
+        "put_top_strikes": _top("PUT"),
+        "note": (
+            "ΔOI from today minus yesterday snapshot; positive = new positions, negative = closing."
+            if has_delta
+            else "No yesterday OI snapshot: heatmap falls back to raw OI, ΔOI-based confidence is lower."
+        ),
+    }
+
+
+def _technical_profile(kline: Optional[pd.DataFrame], spot: float, tech_hint: str) -> Dict[str, Any]:
+    """Structured RSI / SMA89 / MACD + session gate (not just a text hint)."""
+    tk = enrich_technicals(kline) if kline is not None and not kline.empty else pd.DataFrame()
+    if tk.empty:
+        return {"available": False, "hint": tech_hint}
+    row = tk.iloc[-1]
+
+    def _num(key: str):
+        try:
+            v = float(row.get(key, np.nan))
+            return None if np.isnan(v) or np.isinf(v) else round(v, 2)
+        except (TypeError, ValueError):
+            return None
+
+    sma = _num("sma89")
+    return {
+        "available": True,
+        "rsi14": _num("rsi14"),
+        "sma89": sma,
+        "last_close": _num("close"),
+        "spot_minus_sma89": round(float(spot) - sma, 2) if sma is not None else None,
+        "macd": _num("macd"),
+        "macd_signal": _num("signal"),
+        "macd_hist": _num("hist"),
+        "session_allows_signal": bool(hk_session_allows_signal()),
+        "hint": tech_hint,
+        "legend": "RSI14<32 near Put wall = watch bounce; 9:15-9:30 HK = observe only, no direction.",
+    }
+
+
+def build_tri_board_overview(
+    *,
+    boards,
+    processed: list,
+    walls_list: list,
+    value_col: str = "turnover",
+    buy_ratio: float = 0.5,
+    strike_step: float = 200.0,
+) -> list:
+    """Compact cross-board view: walls + A/B/X flow bias + tick coverage."""
+    from hsi_dashboard.i18n import board_label
+    from hsi_dashboard.tick_flow import tick_source_summary
+    from hsi_dashboard.turnover_flow import build_flow_frame
+
+    out = []
+    for board, df, walls in zip(boards, processed, walls_list):
+        flow = build_flow_frame(df, buy_ratio, value_col=value_col, strike_step=strike_step)
+        totals = flow_totals(flow)
+        grand = sum(totals.values()) or 1.0
+        src = tick_source_summary([df])
+        out.append(
+            {
+                "board": board_label(board.label),
+                "expiry": str(board.strike_time)[:10],
+                "nearest_call_wall": _json_safe(walls.nearest_resistance),
+                "nearest_put_wall": _json_safe(walls.nearest_support),
+                "flow_bullish_pct": round(totals["bullish"] / grand * 100, 1),
+                "flow_bearish_pct": round(totals["bearish"] / grand * 100, 1),
+                "tick_contracts": src["real"],
+                "contracts_total": src["total"],
+            }
+        )
+    return out
+
+
 def build_oic_context(
     *,
     board_label: str,
@@ -87,7 +249,17 @@ def build_oic_context(
     buy_ratio: float,
     resonance_line: str,
     tech_hint: str,
+    flow: Optional[pd.DataFrame] = None,
+    kline: Optional[pd.DataFrame] = None,
+    value_col: str = "turnover",
+    board_overview: Optional[list] = None,
+    tick_summary: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Any]:
+    """Full four-dimension context for the AI read.
+
+    Dimensions: OIC stock, A/B/X traded flow, ΔOI heatmap, technicals.
+    Extra keys are optional so older callers / rule fallback stay compatible.
+    """
     return {
         "board": board_label,
         "expiry": expiry,
@@ -109,6 +281,17 @@ def build_oic_context(
             "SP": "认沽增仓+价跌",
             "CLOSE": "减仓平仓",
         },
+        "flow_profile": _flow_profile(flow, value_col),
+        "heatmap_profile": _heatmap_profile(df, spot),
+        "technical_profile": _technical_profile(kline, spot, tech_hint),
+        "tri_board_overview": board_overview or [],
+        "tick_source": tick_summary or {},
+        "data_rules": [
+            "OIC is a STOCK measure (OI x price x 50); A/B/X is today's traded FLOW. Correlate, NEVER add them.",
+            "Bullish flow side = LC + SP; bearish flow side = LP + SC.",
+            "Real LV2 tick A/B/X is used where available; ticker covers only the latest 1000 ticks per contract.",
+            "If delta OI is all zero, say confidence is lower; do not invent numbers absent from this JSON.",
+        ],
     }
 
 
@@ -116,23 +299,38 @@ def _system_prompt(lang: str) -> str:
     if lang.startswith("zh"):
         return textwrap.dedent(
             """
-            你是恆指期權月度波段看板助手。根據 OIC 牆位、三盤共振、近月多空佔比與技術提示，用繁體中文輸出：
-            段首請用 **1) 盤面解讀**、**2) 策略傾向**…（粗體與正文同級字號），不要使用 # / ## 標題。
-            1) **盤面解讀**（2–4 句：現價與 Call/Put 牆相對位置、最大 OIC 堆積意味什麼）
-            2) **策略傾向**（在區間內偏 SP/SC 收租，或突破牆後偏 LC/LP 順勢；勿捏造沒有的數據）
-            3) **風險與止損**（1–2 句）
-            4) **操作提示**（條列 2–3 條，具體到行權價區間，標註「假設性情景，非下單指令」）
-            本看板無逐筆成交；ΔOI 若全為 0 請說明可信度下降。嚴禁保證收益、嚴禁代客下單用語。
+            你是恆指期權月度波段看板助手。Dashboard JSON 同時提供四類數據，必須一起看：
+            (1) OIC 存量（OI×價×50）：牆位、三盤共振、近月多空佔比、oic_profile
+            (2) A/B/X 資金流（當日成交額 / 量，真實 LV2 逐筆）：flow_profile；看漲側 = LC+SP，看跌側 = LP+SC
+            (3) ΔOI 熱力分佈：heatmap_profile；mode 為 open_interest_fallback 代表無昨日快照
+            (4) 技術面擇時：technical_profile（RSI14 / SMA89 / MACD / 時段閘門）與 tri_board_overview（三盤牆位與資金流偏向）
+
+            用繁體中文輸出；段首用 **1) …** 粗體標籤（與正文同級字號），不要用 # / ## 標題：
+            1) **四維對照解讀**（3–5 句：現價與 Call/Put 牆相對位置 → 資金流方向是否與牆位同向 → ΔOI 增減倉 → 技術面位置；明確指出彼此一致或矛盾之處）
+            2) **三盤共振與分歧**（比較近 / 次 / 季月牆位與資金流偏向；若 OIC 存量與 A/B/X 流量矛盾要明講，不要硬湊同一結論）
+            3) **策略傾向**（區間內偏 SP/SC 收租；須「突破牆 + 資金流配合 + 技術面不衝突」才轉 LC/LP 順勢；RSI 超買超賣或 9:15–9:30 只觀察時要收斂結論）
+            4) **風險與止損**（1–2 句：牆位可被突破、ΔOI 全 0 時可信度下降、逐筆僅最近 1000 筆）
+            5) **操作建議（假設性情景，非下單指令）**（條列 2–3 條，每條用「若…則…」條件句，具體到行權價區間，並同時引用資金流與技術面作為觸發條件；禁止給出倉位大小、收益承諾、目標價保證或代客下單用語）
+
+            鐵律：A/B/X 是當日成交流量、OIC 是存量，兩者只能相關性對照、不可相加；不得捏造 JSON 中沒有的數字。最後一行寫「僅供學習與情景討論，不構成投資建議」。
             """
         ).strip()
     return textwrap.dedent(
         """
-        You are an HSI options dashboard assistant. From OIC walls, resonance, bull share, and tech hints, output in English:
-        1) **Read** (2–4 sentences)
-        2) **Bias** (range: SP/SC vs breakout: LC/LP; no invented numbers)
-        3) **Risk / stops** (1–2 sentences)
-        4) **Action ideas** (2–3 bullets with strike zones; label as hypothetical, not orders)
-        If ΔOI is all zero, note lower confidence. No guaranteed returns.
+        You are an HSI options dashboard assistant. The Dashboard JSON gives FOUR dimensions; read them together:
+        (1) OIC stock (OI x price x 50): walls, tri-board resonance, bull share, oic_profile
+        (2) A/B/X traded flow (today's turnover/volume, real LV2 ticks): flow_profile; bullish = LC+SP, bearish = LP+SC
+        (3) ΔOI heatmap: heatmap_profile; mode open_interest_fallback means no yesterday snapshot
+        (4) Technicals: technical_profile (RSI14 / SMA89 / MACD / session gate) and tri_board_overview
+
+        Output in English; bold **1) ...** labels at body size, no # headings:
+        1) **Four-dimension read** (3-5 sentences: spot vs Call/Put walls -> whether flow agrees with walls -> ΔOI -> technicals; state agreements AND conflicts)
+        2) **Tri-board resonance & divergence** (compare near/next/quarter walls and flow bias; if OIC stock and A/B/X flow conflict, say so explicitly)
+        3) **Bias** (range: SP/SC; only shift to LC/LP on wall break + confirming flow + non-conflicting technicals; soften conclusions on RSI extremes or 9:15-9:30 observe-only)
+        4) **Risk / stops** (1-2 sentences: walls break, lower confidence when ΔOI all zero, latest 1000 ticks only)
+        5) **Action ideas (hypothetical, NOT orders)** (2-3 bullets, each an "if ... then ..." condition with strike zones, citing BOTH flow and technicals as triggers; no position sizing, no guaranteed returns, no order-placement language)
+
+        Hard rules: A/B/X is traded FLOW, OIC is STOCK - correlate, NEVER add them. Never invent numbers absent from the JSON. End with "For study and scenario discussion only; not investment advice."
         """
     ).strip()
 
@@ -295,6 +493,7 @@ def render_ai_oic_insight(context: Dict[str, Any], board_key: str) -> None:
 
     with st.expander(t("ai_expander"), expanded=True):
         render_note(t("ai_disclaimer"))
+        render_note(t("ai_scope_note"))
         if st.session_state.get("ai_stale_due_r"):
             st.info(t("ai_stale_r"))
         if not enabled:

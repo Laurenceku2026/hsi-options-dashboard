@@ -39,7 +39,11 @@ from hsi_dashboard.ui_typography import (
     inject_dashboard_typography,
     render_note,
 )
-from hsi_dashboard.ai_insight import build_oic_context, render_ai_oic_insight
+from hsi_dashboard.ai_insight import (
+    build_oic_context,
+    build_tri_board_overview,
+    render_ai_oic_insight,
+)
 from hsi_dashboard.market_pipeline import DashboardData, load_dashboard_data
 from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal, timing_hint
 from hsi_dashboard.theory_sidebar import render_theory_sidebar
@@ -513,6 +517,16 @@ def main():
     )
     flow_value_col = "volume" if flow_choice == t("turnover_value_volume") else "turnover"
 
+    # Four-dimension AI context: built once, reused by every board's AI read.
+    board_overview = build_tri_board_overview(
+        boards=boards,
+        processed=processed,
+        walls_list=walls_list,
+        value_col=flow_value_col,
+        buy_ratio=buy_ratio,
+        strike_step=_TURNOVER_STEP,
+    )
+
     # Excel export: all three boards in one multi-sheet workbook.
     total_real = sum(tick_source_summary([df])["real"] for df in processed)
     source_text = (
@@ -571,6 +585,13 @@ def main():
                     buy_ratio=buy_ratio,
                     resonance_line=resonance_text(resonance),
                     tech_hint=tech_hint,
+                    flow=build_flow_frame(
+                        df, buy_ratio, value_col=flow_value_col, strike_step=_TURNOVER_STEP
+                    ),
+                    kline=kline,
+                    value_col=flow_value_col,
+                    board_overview=board_overview,
+                    tick_summary=tick_source_summary([df]),
                 )
                 render_ai_oic_insight(ai_ctx, board.label)
             with right:
