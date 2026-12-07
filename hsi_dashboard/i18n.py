@@ -170,6 +170,15 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "chart_heat_title": "{board} ΔOI 熱力",
         "heatmap_section": "熱力圖",
         "heatmap_oi_fallback": "今日 ΔOI 尚無昨日對照，暫以 **OI** 著色；翌日刷新後顯示 ΔOI 熱力。",
+        "heatmap_how_expander": "如何看 ΔOI 熱力圖",
+        "heatmap_how_body": """
+- **每個格子**：一個行權價 × CALL / PUT 的數值，顏色深淺代表該格數值大小。
+- **有昨日 OI 快照時**：以 **ΔOI = 今日 OI − 昨日 OI** 著色，採 **紅–黃–綠** 發散色階；正值是增倉偏綠、負值是減倉偏紅，絕對值越大顏色越深，用來找今日在哪個價位加倉或減倉。
+- **尚無昨日快照時**：自動退回以 **OI** 著色（單色黃–橙–紅，越深代表持倉越多），圖下會註明。保存今日 OI 快照、翌日刷新後才會顯示真正的 ΔOI 熱力。
+- **與 OIC 牆圖的分工**：OIC 是 `OI × 最新價 × 50` 的**存量金額（港元）**；熱力圖是**合約口數**的增減或存量，單位不同，只作對照、不可相加。
+- **視窗**：與 OIC 牆圖一致，現價左右各 **30 檔**（50 點步長），只畫 OI > 0 的行權價。
+- **不是買賣信號**：OI 常為 T-1 披露、ΔOI 亦可能全為 0；請配合 A/B/X 資金流、技術面與止損判讀。
+""",
         "top_call": "**Top 阻力 Call 牆**",
         "top_put": "**Top 支撐 Put 牆**",
         "tech_header": "技術面擇時",
@@ -411,6 +420,15 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "chart_heat_title": "{board} ΔOI heatmap",
         "heatmap_section": "Heatmap",
         "heatmap_oi_fallback": "No yesterday ΔOI yet — showing **OI** (orange); refresh tomorrow for ΔOI colors.",
+        "heatmap_how_expander": "How to read the ΔOI heatmap",
+        "heatmap_how_body": """
+- **Each cell**: one strike × CALL / PUT value; colour intensity encodes its magnitude.
+- **With a yesterday OI snapshot**: coloured by **ΔOI = today OI − yesterday OI** on a **red–yellow–green** diverging scale. Positive (added positions) leans green, negative (reduced) leans red; the larger the absolute value, the stronger the colour — use it to see where contracts were added or cut today.
+- **Without a snapshot**: automatically falls back to **OI** (a single yellow–orange–red scale, darker = more open interest) and a note appears below the chart. Save today's OI snapshot and refresh on the next trading day for real ΔOI colours.
+- **Versus the OIC wall chart**: OIC is a **stock value** (`OI × last × 50`, HKD); the heatmap is a **contract count** (change or stock). Different units — correlate, never add.
+- **Window**: same as the OIC chart, ±**30 strikes** around spot (50-pt steps); only strikes with OI > 0 are drawn.
+- **Not a signal**: OI is often T-1 and ΔOI may be all zero; combine with A/B/X flow, technicals and stops.
+""",
         "top_call": "**Top Call resistance**",
         "top_put": "**Top Put support**",
         "tech_header": "Technical timing",

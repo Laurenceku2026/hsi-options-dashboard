@@ -82,7 +82,7 @@
         <tr><td><strong>成交額方向分佈</strong></td><td>每檔 200 點，LC+SP 看漲在上、LP+SC 看跌在下；可切換成交額 / 成交量；附 LC−SP vs LP−SC 淨額對照表</td></tr>
         <tr><td><strong>合約級 A/B/X 明細</strong></td><td>可展開。逐個合約列出 A 主動買 % / B 主動賣 % / X 中性 % 與 <code>C Com</code> 方向標籤（LC83、SC100 等），分 CALL / PUT 兩區；由 LV2 真實逐筆數據自動產生</td></tr>
         <tr><td><strong>下載 Excel</strong></td><td>三盤一次滙出多工作表 .xlsx：概覽、各盤資金流、淨額對照、合約明細，以及 <code>D_..._ABX</code> 合約級 A/B/X + C Com 表</td></tr>
-        <tr><td>熱力圖</td><td>有昨日 OI 快照時顯示 ΔOI；否則暫以 OI 著色</td></tr>
+        <tr><td>熱力圖</td><td>可展開「如何看 ΔOI 熱力圖」。有昨日 OI 快照時以 ΔOI（紅–黃–綠）著色；否則退回 OI 著色並於圖下註明</td></tr>
         <tr><td>表格</td><td>行權價、OI、OIC、ΔOI、流向標籤等</td></tr>
         <tr><td>技術面</td><td>恆指日 K、RSI、SMA89；9:15–9:30 偏「只觀察」</td></tr>
         <tr><td><strong>頁面最下方</strong></td><td><b>唯一一份</b>「🤖 全局綜合智能解讀（四維 + 三盤 + 操作建議）」— 全寬顯示，一次生成、三個分頁共用；從上看完所有圖表後才點擊生成</td></tr>
@@ -147,6 +147,9 @@
       <li><strong>範圍</strong>：現價左右約各 30 檔（50 點步長）；僅 OI&gt;0 的檔位畫柱。</li>
       <li>牆表示持倉分佈，<strong>不保證</strong>價格一定止步。</li>
     </ul>
+
+    <h3>3.3b 如何看 ΔOI 熱力圖</h3>
+    <p>每個格子對應一個行權價的 CALL / PUT。有昨日 OI 快照時以 <strong>ΔOI = 今日 OI − 昨日 OI</strong> 的<strong>紅–黃–綠</strong>發散色階著色（增倉偏綠、減倉偏紅，絕對值越大顏色越深）；無快照時自動退回以 <strong>OI</strong> 著色（單色黃–橙–紅），並在圖下提示。視窗與 OIC 牆圖同為現價 ±30 檔、只畫 OI&gt;0 的檔位。熱力圖是<strong>合約口數</strong>，OIC 是<strong>港元存量金額</strong>，兩者只可對照、不可相加。分頁內的「如何看 ΔOI 熱力圖」折叠區有逐點說明。</p>
 
     <h3>3.4 主力方向標籤（無逐筆時）</h3>
     <p>富途普通行情無逐筆主動買賣，採 <strong>ΔOI + 合約價漲跌</strong> 簡化矩陣：</p>
