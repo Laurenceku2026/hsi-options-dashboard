@@ -66,22 +66,27 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
 
 命盤由 **十二宮** 圍繞而成，再配合 **大限 / 流年 / 流日** 與 **四化** 看時機。**完整排盤需生辰**；本看板 **不自動排盤**，僅用手標 **十二宮 + 中心流日** 做交叉驗證。
 
+**顯示方式**
+
+以數據視角的**新名為主**，原紫微宮名以括號小字標註（如「資金流（原：財帛）」）；側欄格子空間有限，新名在上、舊名以小字置於下方。4 個無對應數據的宮位標為「自訂 A–D」，保留人工填寫。**盤面為示範布局（命宮在午）**，你的命盤會旋轉，請以自行排盤為準按宮名標注。
+
 **十二宮與恆指期權**
 
-| 宮 | 期權常對應視角 |
-|----|----------------|
-| **命宮** | 當日整體格局 |
-| **財帛** | 資金、權利金盈虧 |
-| **官祿** | 趨勢強弱 |
-| **遷移** | 恒指外圍波動 |
-| **僕役** | 大戶 / 對手氣氛 |
-| **疾厄** | 波動與壓力 |
-| **田宅** | 持倉、區間盤 |
-| **福德** | 心態、是否加碼 |
+| 新名 | 原宮名 | 期權常對應視角 |
+|------|--------|----------------|
+| **開盤節奏** | 命宮 | 三盤共振 / 9:30 時段 |
+| **資金流** | 財帛 | 看漲側佔比 / LC−SP 淨額 |
+| **趨勢** | 官祿 | 收盤 / SMA89 / MACD |
+| **三盤分歧** | 遷移 | 三盤資金流分歧 |
+| **數據品質** | 僕役 | LV2 逐筆覆蓋率 |
+| **波動** | 疾厄 | RSI14 / ΔOI 熱力 |
+| **區間** | 田宅 | 現價距雙牆 |
+| **綜合** | 福德 | 同向維數 |
+| **自訂 A–D** | 兄弟／夫妻／子女／父母 | 無對應數據，人工填寫 |
 
-與 **Call/Put 牆、三盤共振** 並看：技術多 + 財帛/官祿/遷移標吉 → 上調信心；疾厄凶或反向 → 觀望。**盤面為示範布局（命宮在午）**，你的命盤會旋轉，請以自行排盤為準按宮名標注。
+與 **Call/Put 牆、三盤共振** 並看：技術多 + 資金流/趨勢/三盤分歧標吉 → 上調信心；波動凶或反向 → 觀望。
 """,
-        "ziwei_face_caption": "十二宮盤面（手標吉凶；中心填流日）",
+        "ziwei_face_caption": "十二宮盤面（新名為主、小字為原宮名；中心填流日）",
         "ziwei_center_label": "流日",
         "ziwei_center_help": "流日 / 四化備忘",
         "ziwei_center_placeholder": "例：流日在財帛、化忌",
@@ -102,10 +107,45 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "palace_short_property": "田宅",
         "palace_short_fortune": "福德",
         "palace_short_parents": "父母",
+        "palace_new_ming": "開盤節奏",
+        "palace_new_siblings": "自訂 A",
+        "palace_new_spouse": "自訂 B",
+        "palace_new_children": "自訂 C",
+        "palace_new_wealth": "資金流",
+        "palace_new_health": "波動",
+        "palace_new_travel": "三盤分歧",
+        "palace_new_friends": "數據品質",
+        "palace_new_career": "趨勢",
+        "palace_new_property": "區間",
+        "palace_new_fortune": "綜合",
+        "palace_new_parents": "自訂 D",
+        "ziwei_name_full": "{new}（原：{old}）",
+        "ziwei_name_hint": "新名為主，括號內小字為原紫微宮名。",
+        "ziwei_col_ready": "就緒",
+        "ziwei_col_reason": "缺數據原因",
+        "ziwei_ready_yes": "是",
+        "ziwei_ready_no": "否",
+        "ziwei_col_generated": "生成時間 (HK)",
+        "ziwei_col_scope": "口徑",
+        "ziwei_scope_turnover": "成交額",
+        "ziwei_scope_volume": "成交量",
+        "ziwei_readiness_title": "本節就緒度",
+        "ziwei_readiness_summary": "{ready}/{total} 項有足夠數據；{missing} 項資料不足，其標籤不採信",
+        "ziwei_missing_title": "缺數據清單",
+        "ziwei_missing_none": "全部項目均有足夠數據。",
+        "ziwei_missing_item": "**{name}** — {reason}",
+        "ziwei_r_no_flow": "無當日成交資料，A/B/X 無法計算",
+        "ziwei_r_no_tech": "無日 K 技術指標（SMA89 / MACD）",
+        "ziwei_r_no_tick": "無 LV2 逐筆成交樣本",
+        "ziwei_r_low_cover": "逐筆覆蓋率低於 70%，樣本代表性不足",
+        "ziwei_r_no_rsi": "RSI14 無法計算（橫盤或資料不足）",
+        "ziwei_r_no_doi": "無昨日 OI 快照，ΔOI 熱力不可採信",
+        "ziwei_r_no_walls": "無有效 Call / Put 牆位",
+        "ziwei_r_partial": "多項上游資料不足，綜合判斷不採信",
         "ziwei_disclaimer": "僅供交叉驗證，非買賣信號；注意確認偏誤。",
         "ziwei_auto_btn": "依數據自動建議",
         "ziwei_clear_btn": "清除標籤",
-        "ziwei_auto_note": "8 個宮位由看板數據規則自動帶入，其餘 4 宮保留手標；任何一格都可自行改動。",
+        "ziwei_auto_note": "8 個檢查項由看板數據規則自動帶入，其餘 4 項（自訂 A–D）保留手標；任何一格都可自行改動。",
         "ziwei_auto_disclaimer": "自動建議由數據規則產生，非命理排盤；僅供自檢與交叉驗證，非買賣信號。",
         "ziwei_posture_title": "數據姿態",
         "ziwei_posture_push": "推 · 多維同向，按既定計劃執行",
@@ -113,7 +153,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "ziwei_posture_guard": "守 · 風險信號出現，先收斂",
         "ziwei_posture_note": "借用財福線概念，為數據驅動的行為紀律標籤，非命理預測、非買賣信號。",
         "ziwei_table_title": "宮位 × 數據對照",
-        "ziwei_table_note": "列出 8 個有數據對應的宮位、自動建議、依據數值與目前標籤；「一致」欄顯示是否覆寫過建議。",
+        "ziwei_table_note": "列出 8 個有數據對應的檢查項、自動建議、依據數值、目前標籤、是否一致，以及就緒狀態與缺數據原因；「一致」欄顯示是否覆寫過建議。",
         "ziwei_col_palace": "宮位",
         "ziwei_col_metric": "數據指標",
         "ziwei_col_value": "數值",
@@ -337,28 +377,31 @@ Lagged OI, no ticks; use your own risk controls.
 
 Twelve palaces, luck cycles, daily layers, and four mutations (Lu/Quan/Ke/Ji) frame **timing**. Birth data is required for a real chart; **this app does not auto-chart** — only **manual tags** on a fixed layout (center = daily / mutations note).
 
+**Naming**
+
+The data-oriented **new name comes first**; the original palace name is shown in small type in parentheses, e.g. "Flow (old: Wealth)". Sidebar cells are narrow, so the new name sits on top with the old name in smaller type below. The 4 palaces with no data counterpart are labelled "Custom A-D" and stay manual.
+
 **Palaces ↔ options (cross-check)**
 
-| Palace | Options lens |
-|--------|----------------|
-| Life | Day’s overall regime |
-| Wealth | Cash flow, P/L |
-| Career | Trend strength |
-| Travel | External vol, index swings |
-| Friends | Counterparty / “big hands” |
-| Health | Stress, gap risk |
-| Property | Holding / range trade |
-| Spouse / Children | Band tactics, legs |
-| Fortune | Mindset, sizing |
-| Parents / Siblings | News, alignment |
+| New name | Old palace | Data used |
+|----------|-----------|-----------|
+| **Session** | Life | Tri-board resonance / 9:30 gate |
+| **Flow** | Wealth | Bullish share / LC-SP net |
+| **Trend** | Career | Close / SMA89 / MACD |
+| **Board spread** | Travel | Tri-board flow divergence |
+| **Data quality** | Friends | LV2 tick coverage |
+| **Volatility** | Health | RSI14 / dOI heatmap |
+| **Range** | Property | Distance to walls |
+| **Consensus** | Fortune | Aligned dimensions |
+| **Custom A-D** | Siblings / Spouse / Children / Parents | No data counterpart, manual |
 
-With **Call/Put walls & OI resonance**: technical long + Wealth/Career/Travel “good” → slightly higher conviction; Health “bad” or conflict → wait. Stops stay price-based.
+With **Call/Put walls & OI resonance**: technical long + Flow/Trend/Board spread "good" → slightly higher conviction; Volatility "bad" or conflict → wait. Stops stay price-based.
 
 **Layout**
 
 Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates — tag by palace name for today.
 """,
-        "ziwei_face_caption": "Twelve palaces (tag mood; center = daily note)",
+        "ziwei_face_caption": "Twelve palaces (new name first, original in small type; center = daily note)",
         "ziwei_center_label": "Daily",
         "ziwei_center_help": "Daily / mutations",
         "ziwei_center_placeholder": "e.g. wealth palace, Ji",
@@ -379,10 +422,45 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "palace_short_property": "Property",
         "palace_short_fortune": "Fortune",
         "palace_short_parents": "Parents",
+        "palace_new_ming": "Session",
+        "palace_new_siblings": "Custom A",
+        "palace_new_spouse": "Custom B",
+        "palace_new_children": "Custom C",
+        "palace_new_wealth": "Flow",
+        "palace_new_health": "Volatility",
+        "palace_new_travel": "Board spread",
+        "palace_new_friends": "Data quality",
+        "palace_new_career": "Trend",
+        "palace_new_property": "Range",
+        "palace_new_fortune": "Consensus",
+        "palace_new_parents": "Custom D",
+        "ziwei_name_full": "{new} (old: {old})",
+        "ziwei_name_hint": "New name first; the original palace name is shown in small type.",
+        "ziwei_col_ready": "Ready",
+        "ziwei_col_reason": "Missing data",
+        "ziwei_ready_yes": "Yes",
+        "ziwei_ready_no": "No",
+        "ziwei_col_generated": "Generated (HK)",
+        "ziwei_col_scope": "Basis",
+        "ziwei_scope_turnover": "Turnover",
+        "ziwei_scope_volume": "Volume",
+        "ziwei_readiness_title": "Data readiness",
+        "ziwei_readiness_summary": "{ready}/{total} items have sufficient data; {missing} item(s) lack data and their tags are not trusted",
+        "ziwei_missing_title": "Missing data",
+        "ziwei_missing_none": "All items have sufficient data.",
+        "ziwei_missing_item": "**{name}** - {reason}",
+        "ziwei_r_no_flow": "No same-day turnover; A/B/X cannot be computed",
+        "ziwei_r_no_tech": "No daily technicals (SMA89 / MACD)",
+        "ziwei_r_no_tick": "No LV2 tick samples",
+        "ziwei_r_low_cover": "Tick coverage below 70%; sample not representative",
+        "ziwei_r_no_rsi": "RSI14 unavailable (flat or insufficient data)",
+        "ziwei_r_no_doi": "No yesterday OI snapshot; dOI heatmap not trusted",
+        "ziwei_r_no_walls": "No valid Call / Put walls",
+        "ziwei_r_partial": "Too many upstream gaps; consensus not trusted",
         "ziwei_disclaimer": "Cross-check only, not trade signals.",
         "ziwei_auto_btn": "Auto-suggest",
         "ziwei_clear_btn": "Clear tags",
-        "ziwei_auto_note": "8 palaces are filled from dashboard data rules; the other 4 stay manual. Every tag can be overridden.",
+        "ziwei_auto_note": "8 check items are filled from dashboard data rules; the other 4 (Custom A-D) stay manual. Every tag can be overridden.",
         "ziwei_auto_disclaimer": "Suggestions come from data rules, not chart casting. Self-check only, not trade signals.",
         "ziwei_posture_title": "Data posture",
         "ziwei_posture_push": "Push - dimensions align, follow the plan",
@@ -390,7 +468,7 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "ziwei_posture_guard": "Guard - risk signal present, scale back",
         "ziwei_posture_note": "Borrows the push / steady / guard wording as a data-driven discipline label, not a forecast or trade signal.",
         "ziwei_table_title": "Palace x data cross-check",
-        "ziwei_table_note": "The 8 palaces with a data counterpart, their suggested tag, evidence and current tag; Match shows overrides.",
+        "ziwei_table_note": "The 8 items with a data counterpart, their suggested tag, evidence, current tag, match flag, readiness and missing-data reason; Match shows overrides.",
         "ziwei_col_palace": "Palace",
         "ziwei_col_metric": "Metric",
         "ziwei_col_value": "Value",
@@ -590,6 +668,24 @@ def t(key: str, **kwargs: Any) -> str:
                 out,
             )
         return out
+
+
+def palace_new(key: str) -> str:
+    """Primary, data-oriented name for a palace key."""
+    return t(f"palace_new_{key}")
+
+
+def palace_old(key: str) -> str:
+    """Original Zi Wei palace name, shown in small type."""
+    return t(f"palace_short_{key}")
+
+
+def palace_full(key: str) -> str:
+    """New name first with the old palace name in parentheses.
+
+    e.g. ``資金流（原：財帛）`` or ``Flow (old: Wealth)``.
+    """
+    return t("ziwei_name_full", new=palace_new(key), old=palace_old(key))
 
 
 def board_label(label_key: str) -> str:

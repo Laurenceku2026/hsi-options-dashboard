@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import streamlit as st
 
-from hsi_dashboard.i18n import t
+from hsi_dashboard.i18n import palace_new, palace_old, t
 
 RowCell = Union[str, None]
 PalaceRow = Sequence[RowCell]
@@ -61,7 +61,8 @@ def _mark_manual(palace: str) -> None:
 
 
 def _render_cell(palace_key: str, ctx: Optional[Dict[str, Any]]) -> None:
-    short = t(f"palace_short_{palace_key}")
+    new_name = palace_new(palace_key)
+    old_name = palace_old(palace_key)
     label_key = f"ziwei_palace_{palace_key}"
     overrides = set(st.session_state.get(_OVERRIDE_KEY, set()))
     if (
@@ -71,13 +72,16 @@ def _render_cell(palace_key: str, ctx: Optional[Dict[str, Any]]) -> None:
         and palace_key not in overrides
     ):
         st.session_state[label_key] = t(ctx["suggestions"][palace_key])
+    # Narrow sidebar column: new name on top, original palace name in small type.
     st.markdown(
         f"<div style='text-align:center;font-size:0.88rem;font-weight:600;line-height:1.2;"
-        f"margin-bottom:2px;'>{short}</div>",
+        f"margin-bottom:1px;'>{new_name}</div>"
+        f"<div style='text-align:center;font-size:0.66rem;line-height:1.1;"
+        f"opacity:0.6;margin-bottom:3px;'>{old_name}</div>",
         unsafe_allow_html=True,
     )
     st.selectbox(
-        t("ziwei_palace_mood", palace=short),
+        t("ziwei_palace_mood", palace=new_name),
         _mood_labels(),
         key=label_key,
         on_change=_mark_manual,
@@ -90,6 +94,7 @@ def render_ziwei_section(ctx: Optional[Dict[str, Any]] = None) -> None:
     st.sidebar.subheader(t("ziwei_header"))
     with st.sidebar.expander(t("ziwei_how_expander"), expanded=False):
         st.markdown(t("ziwei_how_body"))
+        st.caption(t("ziwei_name_hint"))
     st.sidebar.caption(t("ziwei_face_caption"))
 
     if ctx:

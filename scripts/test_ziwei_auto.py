@@ -75,7 +75,12 @@ def main() -> None:
         assert row["suggested"] in (GOOD, BAD, WAIT), row
         assert row["value"], row
         assert row["metric"].startswith("ziwei_m_"), row
-    print("OK  healthy ctx:", ctx["posture"], ctx["counts"])
+        assert isinstance(row["ready"], bool), row
+        assert row["ready"] or row["reason"].startswith("ziwei_r_"), row
+    assert ctx["readiness"]["total"] == 8, ctx["readiness"]
+    assert 0 <= ctx["readiness"]["ready"] <= 8
+    assert len(ctx["readiness"]["missing"]) == 8 - ctx["readiness"]["ready"]
+    print("OK  healthy ctx:", ctx["posture"], ctx["counts"], ctx["readiness"])
     for row in ctx["rows"]:
         print("   ", row["palace"], row["suggested"], row["value"])
 
@@ -89,9 +94,15 @@ def main() -> None:
         session_ok=False,
         has_delta_oi=False,
     )
-    assert risk["suggestions"]["health"] == BAD, risk["suggestions"]
-    assert risk["posture"] == "guard", risk["posture"]
-    print("OK  risk ctx:", risk["posture"], risk["counts"])
+    # Missing RSI / dOI / tick data is "insufficient data", NOT a bearish signal.
+    assert risk["suggestions"]["health"] == WAIT, risk["suggestions"]
+    health_row = next(r for r in risk["rows"] if r["palace"] == "health")
+    assert not health_row["ready"] and health_row["reason"].startswith("ziwei_r_"), health_row
+    assert risk["readiness"]["ready"] < 8, risk["readiness"]
+    missing_palaces = {m["palace"] for m in risk["readiness"]["missing"]}
+    assert {"health", "career", "friends"} <= missing_palaces, missing_palaces
+    assert risk["posture"] in ("steady", "guard"), risk["posture"]
+    print("OK  risk ctx:", risk["posture"], risk["counts"], risk["readiness"])
     print("ALL ZIWEI AUTO TESTS PASSED")
 
 
