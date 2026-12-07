@@ -58,6 +58,20 @@ def main() -> None:
     assert min(ai_pos) > max(abx_pos + heat_pos + cross_pos), (
         ai_pos, abx_pos, heat_pos, cross_pos
     )
+    # Dual-name labels: new name first, original palace name in parentheses.
+    palace_frames = [
+        d.value for d in at.dataframe
+        if any("宮位" in str(c) or "Palace" in str(c) for c in d.value.columns)
+    ]
+    assert palace_frames, "crosscheck dataframe missing"
+    cross_df = palace_frames[0]
+    first_col = cross_df.iloc[:, 0].astype(str).tolist()
+    assert any("資金流" in s and "財帛" in s for s in first_col), first_col
+    assert any("就緒" in str(c) for c in cross_df.columns), list(cross_df.columns)
+    assert any("缺數據原因" in str(c) for c in cross_df.columns), list(cross_df.columns)
+    md = [str(m.value) for m in at.get("markdown")]
+    assert any("本節就緒度" in s for s in md), "readiness title missing"
+    assert any("缺數據清單" in s for s in md), "missing-data title missing"
     print("RESULT exceptions: 0")
     print("RESULT tabs:", len(at.tabs), "radio:", len(at.radio))
     print("RESULT plotly:", len(at.get("plotly_chart")), "dataframes:", len(at.dataframe))
@@ -65,6 +79,7 @@ def main() -> None:
     print("RESULT A/B/X expanders:", len(abx), abx[0])
     print("RESULT heatmap expanders:", len(heat_pos), heat_pos)
     print("RESULT crosscheck expanders:", len(cross_pos), cross_pos)
+    print("RESULT crosscheck columns:", list(cross_df.columns))
     print("RESULT download buttons:", len(at.get("download_button")))
     print("APP UI TESTS PASSED")
 

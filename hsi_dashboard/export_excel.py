@@ -8,6 +8,8 @@ Sheets
 * One ``<board>_明細`` sheet per board — contract-level detail (OI/OIC/ΔOI/tags).
 * One ``<board>_ABX`` sheet per board — contract-level A/B/X +
   ``C Com`` direction label table, split into CALL / PUT blocks.
+* ``Ziwei_Crosscheck`` — the 8 data-backed check items with suggested tags,
+  evidence, user overrides, readiness and export snapshot metadata.
 
 Only the in-memory snapshot is exported; nothing is fetched here. The worker
 uses ``openpyxl`` via pandas' ``to_excel`` and returns bytes for st.download_button.
@@ -22,7 +24,7 @@ import pandas as pd
 
 from .algorithm import walls_dataframe
 from .contract_abx import contract_abx_table, label_fill, split_blocks
-from .i18n import board_label, t
+from .i18n import board_label, palace_full, t
 from .tick_flow import tick_source_summary
 from .turnover_flow import ALL_FLOWS, build_flow_frame, net_table
 
@@ -135,6 +137,7 @@ def build_workbook(
     strike_step: float = 200.0,
     source: str = "",
     ziwei_rows: list | None = None,
+    ziwei_meta: dict | None = None,
 ) -> bytes:
     """Return the .xlsx workbook as bytes."""
     walls_by_board: Dict[str, dict] = {}
@@ -187,15 +190,36 @@ def build_workbook(
             _write_abx_sheet(writer, _abx_sheet_name(board.label), abx)
 
         if ziwei_rows:
-            zrows = [
-                {
-                    t("ziwei_col_palace"): t(f"palace_short_{r['palace']}"),
-                    t("ziwei_col_metric"): t(r["metric"]),
-                    t("ziwei_col_value"): r["value"],
-                    t("ziwei_col_suggest"): t(r["suggested"]),
-                }
-                for r in ziwei_rows
-            ]
+            meta = ziwei_meta or {}
+            generated = meta.get("generated_at", "")
+            scope = t(f"ziwei_scope_{meta.get('scope', 'turnover')}")
+            current_map = meta.get("current", {})
+            zrows = []
+            for r in ziwei_rows:
+                suggested = t(r["suggested"])
+                current = current_map.get(r["palace"], "")
+                reason = t(r["reason"]) if r.get("reason") else ""
+                match = (
+                    t("ziwei_match_yes") if current and current == suggested
+                    else t("ziwei_match_no") if current else ""
+                )
+                zrows.append(
+                    {
+                        t("ziwei_col_generated"): generated,
+                        t("ziwei_col_scope"): scope,
+                        t("ziwei_col_palace"): palace_full(r["palace"]),
+                        t("ziwei_col_metric"): t(r["metric"]),
+                        t("ziwei_col_value"): r["value"],
+                        t("ziwei_col_suggest"): suggested,
+                        t("ziwei_col_current"): current,
+                        t("ziwei_col_match"): match,
+                        t("ziwei_col_ready"): (
+                            t("ziwei_ready_yes") if r.get("ready", True)
+                            else t("ziwei_ready_no")
+                        ),
+                        t("ziwei_col_reason"): reason or "—",
+                    }
+                )
             pd.DataFrame(zrows).to_excel(
                 writer, sheet_name="Ziwei_Crosscheck", index=False
             )

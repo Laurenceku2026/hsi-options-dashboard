@@ -33,7 +33,7 @@ from hsi_dashboard.history_store import (
     save_today_snapshot,
     snapshot_path_display,
 )
-from hsi_dashboard.i18n import DEFAULT_LANG, board_label, render_title_and_lang, t
+from hsi_dashboard.i18n import DEFAULT_LANG, board_label, palace_full, render_title_and_lang, t
 from hsi_dashboard.ui_typography import (
     apply_plotly_layout_defaults,
     inject_dashboard_typography,
@@ -450,7 +450,7 @@ def render_timing(hint: dict) -> None:
 
 
 def render_ziwei_crosscheck(ctx: dict) -> None:
-    """Palace x data table (8 auto palaces), placed before the global AI read."""
+    """Palace x data table (8 auto items) + readiness and missing-data list."""
     with st.expander(t("ziwei_table_title"), expanded=False):
         render_note(t("ziwei_table_note"))
         rows = []
@@ -461,7 +461,7 @@ def render_ziwei_crosscheck(ctx: dict) -> None:
             )
             rows.append(
                 {
-                    t("ziwei_col_palace"): t(f"palace_short_{r['palace']}"),
+                    t("ziwei_col_palace"): palace_full(r["palace"]),
                     t("ziwei_col_metric"): t(r["metric"]),
                     t("ziwei_col_value"): r["value"],
                     t("ziwei_col_suggest"): suggested,
@@ -469,9 +469,39 @@ def render_ziwei_crosscheck(ctx: dict) -> None:
                     t("ziwei_col_match"): (
                         t("ziwei_match_yes") if current == suggested else t("ziwei_match_no")
                     ),
+                    t("ziwei_col_ready"): (
+                        t("ziwei_ready_yes") if r.get("ready", True) else t("ziwei_ready_no")
+                    ),
+                    t("ziwei_col_reason"): t(r["reason"]) if r.get("reason") else "—",
                 }
             )
         st.dataframe(pd.DataFrame(rows), use_container_width=True, height=300)
+
+        readiness = ctx.get(
+            "readiness", {"ready": len(rows), "total": len(rows), "missing": []}
+        )
+        st.markdown(f"**{t('ziwei_readiness_title')}**")
+        st.caption(
+            t(
+                "ziwei_readiness_summary",
+                ready=readiness["ready"],
+                total=readiness["total"],
+                missing=len(readiness["missing"]),
+            )
+        )
+        st.markdown(f"**{t('ziwei_missing_title')}**")
+        missing = readiness["missing"]
+        if not missing:
+            st.caption(t("ziwei_missing_none"))
+        else:
+            for item in missing:
+                st.caption(
+                    t(
+                        "ziwei_missing_item",
+                        name=palace_full(item["palace"]),
+                        reason=t(item["reason"]),
+                    )
+                )
 
 
 def show_fetch_status(data: DashboardData, use_mock: bool) -> None:
@@ -587,6 +617,18 @@ def main():
             strike_step=_TURNOVER_STEP,
             source=source_text,
             ziwei_rows=ziwei_ctx["rows"],
+            ziwei_meta={
+                "generated_at": datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime(
+                    "%Y-%m-%d %H:%M %Z"
+                ),
+                "scope": flow_value_col,
+                "current": {
+                    r["palace"]: st.session_state.get(
+                        f"ziwei_palace_{r['palace']}", t("ziwei_mood_neutral")
+                    )
+                    for r in ziwei_ctx["rows"]
+                },
+            },
         )
         st.download_button(
             t("export_button"),

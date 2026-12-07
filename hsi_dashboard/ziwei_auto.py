@@ -49,7 +49,7 @@ def _board_flow(df: pd.DataFrame, buy_ratio: float, value_col: str, step: float)
     bull_share = 100.0 * totals["bullish"] / denom if denom else 0.0
     net = net_table(flow)
     lc_sp = float(net["lc_sp"].sum()) if not net.empty else 0.0
-    return {"bull_share": bull_share, "lc_sp": lc_sp}
+    return {"bull_share": bull_share, "lc_sp": lc_sp, "valid": denom > 0}
 
 
 def build_ziwei_suggestions(
@@ -98,10 +98,23 @@ def build_ziwei_suggestions(
     def yn(flag: bool) -> str:
         return "Y" if flag else "N"
 
-    rows: List[Dict[str, str]] = []
+    rows: List[Dict[str, Any]] = []
     labels: Dict[str, str] = {}
 
-    def add(palace: str, label: str, value: str) -> None:
+    def add(
+        palace: str,
+        label: str,
+        value: str,
+        *,
+        ready: bool = True,
+        reason: str = "",
+    ) -> None:
+        """Record a palace tag plus its data-readiness status.
+
+        ``ready=False`` means the underlying data is missing, so the tag is
+        *not trusted* and must appear in the missing-data list. A neutral
+        signal with complete data stays ``ready=True`` (WAIT is not a gap).
+        """
         labels[palace] = label
         rows.append(
             {
@@ -109,6 +122,8 @@ def build_ziwei_suggestions(
                 "suggested": label,
                 "metric": f"ziwei_m_{palace}",
                 "value": value,
+                "ready": bool(ready),
+                "reason": reason,
             }
         )
 
@@ -120,13 +135,22 @@ def build_ziwei_suggestions(
 
     bull = primary["bull_share"]
     lc_sp = primary["lc_sp"]
-    if bull >= 55.0 and lc_sp > 0:
+    flow_ok = bool(primary.get("valid", True))
+    if not flow_ok:
+        wealth = WAIT
+    elif bull >= 55.0 and lc_sp > 0:
         wealth = GOOD
     elif bull <= 45.0 or lc_sp < 0:
         wealth = BAD
     else:
         wealth = WAIT
-    add("wealth", wealth, f"{bull:.1f}% / LC-SP {lc_sp:+,.0f}")
+    add(
+        "wealth",
+        wealth,
+        f"{bull:.1f}% / LC-SP {lc_sp:+,.0f}",
+        ready=flow_ok,
+        reason="" if flow_ok else "ziwei_r_no_flow",
+    )
 
     if trend_ok:
         if close > sma and hist > 0:
@@ -139,34 +163,67 @@ def build_ziwei_suggestions(
     else:
         career = WAIT
         career_value = "no data"
-    add("career", career, career_value)
+    add(
+        "career",
+        career,
+        career_value,
+        ready=trend_ok,
+        reason="" if trend_ok else "ziwei_r_no_tech",
+    )
 
-    add("travel", GOOD if divergence <= 8.0 else WAIT, f"{divergence:.1f} pp")
-    add("friends", GOOD if cover >= 70.0 else WAIT, f"{cover:.0f}% ({real}/{total})")
+    div_ok = bool(shares)
+    add(
+        "travel",
+        GOOD if (div_ok and divergence <= 8.0) else WAIT,
+        f"{divergence:.1f} pp",
+        ready=div_ok,
+        reason="" if div_ok else "ziwei_r_no_flow",
+    )
 
-    if (not has_delta_oi) or (rsi_valid and (rsi > 70.0 or rsi < 30.0)):
-        health_label = BAD
-    elif rsi_valid and 30.0 <= rsi <= 70.0:
-        health_label = GOOD
+    if total <= 0:
+        friends_reason = "ziwei_r_no_tick"
+    elif cover < 70.0:
+        friends_reason = "ziwei_r_low_cover"
     else:
+        friends_reason = ""
+    add(
+        "friends",
+        GOOD if not friends_reason else WAIT,
+        f"{cover:.0f}% ({real}/{total})",
+        ready=not friends_reason,
+        reason=friends_reason,
+    )
+
+    # Missing data is NOT a bearish signal: it becomes "insufficient data".
+    if not rsi_valid:
         health_label = WAIT
+        health_reason = "ziwei_r_no_rsi"
+    elif not has_delta_oi:
+        health_label = WAIT
+        health_reason = "ziwei_r_no_doi"
+    elif rsi > 70.0 or rsi < 30.0:
+        health_label = BAD
+        health_reason = ""
+    else:
+        health_label = GOOD
+        health_reason = ""
     rsi_text = f"{rsi:.1f}" if rsi_valid else "n/a"
     add(
         "health",
         health_label,
         f"RSI {rsi_text} / dOI {yn(has_delta_oi)}",
+        ready=not health_reason,
+        reason=health_reason,
     )
 
-    in_range = (
-        res is not None
-        and sup is not None
-        and dist_res > 200.0
-        and dist_sup > 200.0
-    )
+    walls_ok = res is not None and sup is not None
+    in_range = walls_ok and dist_res > 200.0 and dist_sup > 200.0
     add(
         "property",
         GOOD if in_range else WAIT,
-        f"up {dist_res:.0f} / down {dist_sup:.0f} pt" if (res and sup) else "no walls",
+        f"up {dist_res:.0f} / down {dist_sup:.0f} pt" if walls_ok else "no walls",
+        ready=walls_ok,
+        reason="" if walls_ok else "ziwei_r_no_walls",
     )
 
     good = sum(1 for v in labels.values() if v == GOOD)
@@ -177,7 +234,15 @@ def build_ziwei_suggestions(
         fortune = BAD
     else:
         fortune = WAIT
-    add("fortune", fortune, f"{good}/7 good, {bad}/7 bad")
+    ready_so_far = sum(1 for r in rows if r["ready"])
+    fortune_ready = ready_so_far >= 5
+    add(
+        "fortune",
+        fortune,
+        f"{good}/7 good, {bad}/7 bad",
+        ready=fortune_ready,
+        reason="" if fortune_ready else "ziwei_r_partial",
+    )
 
     good_all = sum(1 for v in labels.values() if v == GOOD)
     bad_all = sum(1 for v in labels.values() if v == BAD)
@@ -193,9 +258,19 @@ def build_ziwei_suggestions(
     else:
         posture = "steady"
 
+    missing = [
+        {"palace": r["palace"], "reason": r["reason"]}
+        for r in rows
+        if not r["ready"]
+    ]
     return {
         "rows": rows,
         "suggestions": labels,
         "posture": posture,
         "counts": {"good": good_all, "bad": bad_all},
+        "readiness": {
+            "ready": len(rows) - len(missing),
+            "total": len(rows),
+            "missing": missing,
+        },
     }
