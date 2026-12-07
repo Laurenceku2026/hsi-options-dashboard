@@ -43,6 +43,11 @@ def underlying_code() -> str:
 
 
 def use_mock_default() -> bool:
+    # An explicit environment variable wins over secrets.toml, so smoke tests
+    # can force demo data even on a live ECS box whose secrets point at OpenD.
+    env = os.environ.get("USE_MOCK_DATA")
+    if env is not None:
+        return env.strip().lower() in ("1", "true", "yes")
     try:
         import streamlit as st
 
@@ -65,6 +70,9 @@ def live_opend_enabled() -> bool:
     Live Futu OpenD fetch. Must be false on share.streamlit.app (cannot reach your ECS OpenD;
     Futu also restricts public-cloud OpenD). True for local run + SSH tunnel, or Streamlit on same ECS.
     """
+    env = os.environ.get("ENABLE_LIVE_OPEND")
+    if env is not None:
+        return env.strip().lower() in ("1", "true", "yes")
     try:
         import streamlit as st
 
