@@ -160,3 +160,43 @@ def tick_source_summary(chains: List[pd.DataFrame]) -> Dict[str, int]:
         if "tick_sample" in chain.columns:
             sample += int(pd.to_numeric(chain.loc[mask, "tick_sample"], errors="coerce").fillna(0).sum())
     return {"real": real, "total": total, "tick_sample": sample}
+
+
+def tick_coverage_state(summary: Dict[str, int]) -> Dict[str, object]:
+    """Classify tick coverage for the sidebar ``r`` control.
+
+    ``full``    - every contract has real tick A/B/X; ``r`` is inert and disabled.
+    ``partial`` - some contracts fall back to the price change + ``r`` proxy.
+    ``none``    - no tick samples at all; ``r`` is the only direction source.
+    ``empty``   - no chain data loaded yet (first visit / before refresh).
+
+    The mapping is pure so the UI state can be regression-tested without
+    rendering Streamlit.
+    """
+    real = int(summary.get("real", 0) or 0)
+    total = int(summary.get("total", 0) or 0)
+    if total <= 0:
+        return {"state": "empty", "real": 0, "total": 0, "missing": 0, "disabled": False}
+    if real >= total:
+        return {
+            "state": "full",
+            "real": real,
+            "total": total,
+            "missing": 0,
+            "disabled": True,
+        }
+    if real <= 0:
+        return {
+            "state": "none",
+            "real": 0,
+            "total": total,
+            "missing": total,
+            "disabled": False,
+        }
+    return {
+        "state": "partial",
+        "real": real,
+        "total": total,
+        "missing": total - real,
+        "disabled": False,
+    }
