@@ -51,6 +51,7 @@ from hsi_dashboard.turnover_flow import (
     turnover_flow_chart,
 )
 from hsi_dashboard.tick_flow import tick_source_summary
+from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
 
 if "lang" not in st.session_state:
@@ -338,16 +339,41 @@ def render_turnover_flow_section(
     table = net_table(flow)
     if table.empty:
         st.caption(t("turnover_empty"))
-        return
-    shown = table.rename(
-        columns={
-            "strike_price": t("chart_strike"),
-            "lc_sp": t("turnover_col_lc_sp"),
-            "lp_sc": t("turnover_col_lp_sc"),
-        }
-    )
-    st.dataframe(shown, use_container_width=True, height=280)
+    else:
+        shown = table.rename(
+            columns={
+                "strike_price": t("chart_strike"),
+                "lc_sp": t("turnover_col_lc_sp"),
+                "lp_sc": t("turnover_col_lp_sc"),
+            }
+        )
+        st.dataframe(shown, use_container_width=True, height=280)
     st.caption(t("turnover_proxy_note"))
+
+    # Contract-level A/B/X + C Com sheet: the friend's hand-filled Excel format.
+    with st.expander(t("abx_section"), expanded=False):
+        render_note(t("abx_how"))
+        abx = contract_abx_table(df, value_col=value_col, buy_ratio=buy_ratio)
+        if abx.empty:
+            st.caption(t("abx_empty"))
+        else:
+            colmap = {
+                "code": t("abx_col_code"),
+                "strike_price": t("chart_strike"),
+                "N": t("abx_col_n"),
+                "A": t("abx_col_a"),
+                "B": t("abx_col_b"),
+                "X": t("abx_col_x"),
+                "C Com": t("abx_col_com"),
+                "turnover": t("abx_col_turnover"),
+                "volume": t("abx_col_volume"),
+                "source": t("abx_col_source"),
+            }
+            for otype, block in split_blocks(abx):
+                title = t("abx_call_block") if otype == "CALL" else t("abx_put_block")
+                st.markdown(f"**{title}**")
+                st.dataframe(block.rename(columns=colmap), use_container_width=True, height=240)
+            st.caption(t("abx_legend"))
 
 
 def render_metrics(spot: float, walls_list: List, resonance: ResonanceResult):
@@ -501,7 +527,7 @@ def main():
             boards=boards,
             processed=processed,
             walls_list=walls_list,
-            resonance_text=resonance_text,
+            resonance_text=resonance_text(resonance),
             endpoint=data.endpoint,
             fetched_at=data.fetched_at,
             value_col=flow_value_col,

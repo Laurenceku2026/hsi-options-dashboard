@@ -6,6 +6,8 @@ Sheets
 * One ``<board>_流向`` sheet per board — A/B/X turnover + volume flow by strike.
 * One ``<board>_淨額`` sheet per board — LC−SP vs LP−SC net table.
 * One ``<board>_明細`` sheet per board — contract-level detail (OI/OIC/ΔOI/tags).
+* One ``<board>_ABX`` sheet per board — the friend's contract-level A/B/X +
+  ``C Com`` direction label table, split into CALL / PUT blocks.
 
 Only the in-memory snapshot is exported; nothing is fetched here. The worker
 uses ``openpyxl`` via pandas' ``to_excel`` and returns bytes for st.download_button.
@@ -19,6 +21,7 @@ from typing import Dict, List
 import pandas as pd
 
 from .algorithm import walls_dataframe
+from .contract_abx import contract_abx_table, label_fill, split_blocks
 from .i18n import board_label, t
 from .tick_flow import tick_source_summary
 from .turnover_flow import ALL_FLOWS, build_flow_frame, net_table
@@ -39,6 +42,63 @@ def _sheet_name(prefix: str, label: str, lang: str) -> str:
     suffix = {"zh": "流向", "en": "Flow"}.get(lang, "Flow")
     name = f"{prefix}_{label}_{suffix}"
     return name[:31]
+
+
+def _abx_sheet_name(label: str) -> str:
+    return f"D_{label}_ABX"[:31]
+
+
+def _write_abx_sheet(writer, sheet_name: str, table: pd.DataFrame) -> None:
+    """Write the contract-level A/B/X table as CALL / PUT blocks with colour.
+
+    Mirrors the reference spreadsheet layout (a block title row, a header row,
+    then one row per contract) and colours the ``C Com`` cells.
+    """
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    ws = writer.book.create_sheet(sheet_name)
+    writer.sheets[sheet_name] = ws
+
+    headers = [
+        t("abx_col_code"),
+        t("chart_strike"),
+        t("abx_col_n"),
+        t("abx_col_a"),
+        t("abx_col_b"),
+        t("abx_col_x"),
+        t("abx_col_com"),
+        t("abx_col_turnover"),
+        t("abx_col_volume"),
+        t("abx_col_source"),
+    ]
+    keys = ["code", "strike_price", "N", "A", "B", "X", "C Com", "turnover", "volume", "source"]
+    com_col = keys.index("C Com") + 1
+    head_fill = PatternFill("solid", fgColor="E7E6E6")
+
+    for otype, block in split_blocks(table):
+        title = t("abx_call_block") if otype == "CALL" else t("abx_put_block")
+        ws.append([title])
+        ws.cell(row=ws.max_row, column=1).font = Font(bold=True, size=12)
+        ws.append(headers)
+        for c in range(1, len(headers) + 1):
+            cell = ws.cell(row=ws.max_row, column=c)
+            cell.font = Font(bold=True)
+            cell.fill = head_fill
+        for _, rec in block.iterrows():
+            ws.append([rec[k] for k in keys])
+            fill = label_fill(rec["C Com"])
+            if fill != "FFFFFF":
+                cell = ws.cell(row=ws.max_row, column=com_col)
+                cell.fill = PatternFill("solid", fgColor=fill)
+                cell.font = Font(
+                    bold=True,
+                    color="FFFFFF" if fill == "5B9BD5" else "000000",
+                )
+        ws.append([None])
+
+    for i, width in enumerate((28, 12, 10, 12, 12, 12, 14, 18, 12, 10), start=1):
+        ws.column_dimensions[get_column_letter(i)].width = width
 
 
 def _overview_frame(lang: str, context: Dict) -> pd.DataFrame:
@@ -121,5 +181,8 @@ def build_workbook(
             detail = walls_dataframe(df, spot)
             detail = detail[detail["open_interest"] > 0].copy()
             detail.to_excel(writer, sheet_name=_sheet_name("C", board.label, lang), index=False)
+
+            abx = contract_abx_table(df, value_col=value_col, buy_ratio=buy_ratio)
+            _write_abx_sheet(writer, _abx_sheet_name(board.label), abx)
 
     return buf.getvalue()
