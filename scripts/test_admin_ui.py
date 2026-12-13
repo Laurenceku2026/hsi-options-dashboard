@@ -156,6 +156,66 @@ def test_admin_session_token_domain_separated() -> None:
     print("  PASS admin and user session tokens are domain separated")
 
 
+def test_ime_and_paste_variants() -> None:
+    """Real browsers differ from AppTest: IME full-width symbols, zero-width
+    characters, markdown-wrapped secrets and username capitalisation."""
+    import contextlib
+    import io
+
+    from hsi_dashboard import admin_ui
+
+    variants = [
+        "UnitTestAdmin＃2026",          # full-width # from a Chinese IME
+        "  UnitTestAdmin#2026  ",      # whitespace from copy/paste
+        "`UnitTestAdmin#2026`",        # wrapped in markdown backticks
+        "Unit\u200bTestAdmin#2026",    # zero-width space
+        "UnitTestAdmin #2026",         # stray inner space
+    ]
+    users = ["Laurence_ku", "laurence_ku", "LAURENCE_KU", "Ｌａｕｒｅｎｃｅ＿ｋｕ"]
+    for user in users:
+        for pw in variants:
+            assert admin_ui.authenticate_admin(user, pw) is True, (user, pw)
+    print("  PASS IME / full-width / zero-width / wrapped / case variants accepted")
+
+    assert admin_ui.authenticate_admin("Laurence_ku", "wrong") is False
+    assert admin_ui.authenticate_admin("nobody", "UnitTestAdmin#2026") is False
+    print("  PASS wrong credentials still rejected")
+
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        admin_ui.authenticate_admin("Laurence_ku", "UnitTestAdmin#2026-wrong")
+    log = buf.getvalue()
+    assert "[hsi-admin-auth] FAIL" in log
+    assert "UnitTestAdmin#2026-wrong" not in log, "diagnostic must not log plaintext"
+    assert "pw_sha12=" in log and "pw_len=" in log
+    print("  PASS failure diagnostic is redacted")
+
+
+def test_multiple_digests() -> None:
+    import hashlib
+
+    from hsi_dashboard import admin_ui
+
+    saved_plain = os.environ.pop("HSI_ADMIN_PASSWORD", None)
+    saved_digest = os.environ.pop("HSI_ADMIN_PASSWORD_SHA256", None)
+    try:
+        d1 = hashlib.sha256(b"Ku_product$2026").hexdigest()
+        d2 = hashlib.sha256(b"Ku_product2026").hexdigest()
+        os.environ["HSI_ADMIN_PASSWORD_SHA256"] = d1 + "," + d2
+        assert admin_ui.admin_configured() is True
+        assert admin_ui.authenticate_admin("Laurence_ku", "Ku_product$2026") is True
+        assert admin_ui.authenticate_admin("Laurence_ku", "Ku_product2026") is True
+        assert admin_ui.authenticate_admin("Laurence_ku", "Ku_product￥2026") is True
+        assert admin_ui.authenticate_admin("Laurence_ku", "nope") is False
+        print("  PASS multiple digests + IME currency normalisation")
+    finally:
+        os.environ.pop("HSI_ADMIN_PASSWORD_SHA256", None)
+        if saved_plain is not None:
+            os.environ["HSI_ADMIN_PASSWORD"] = saved_plain
+        if saved_digest is not None:
+            os.environ["HSI_ADMIN_PASSWORD_SHA256"] = saved_digest
+
+
 def main() -> None:
     store.init_db()
     # Seed one account so the "manage selected user" section (and its
@@ -170,6 +230,8 @@ def main() -> None:
     from hsi_dashboard import admin_ui
     assert admin_ui.authenticate_admin("Laurence_ku", "  UnitTestAdmin#2026  ") is True
     print("  PASS whitespace around pasted password is tolerated")
+    test_ime_and_paste_variants()
+    test_multiple_digests()
     print("ADMIN UI TESTS PASSED")
 
 
