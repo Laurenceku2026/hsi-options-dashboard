@@ -166,6 +166,10 @@ def main() -> None:
     test_wrong_password_stays_on_login()
     test_correct_password_opens_panel_and_manages_users()
     test_admin_session_token_domain_separated()
+    # Credentials pasted from chat/IM often carry surrounding whitespace.
+    from hsi_dashboard import admin_ui
+    assert admin_ui.authenticate_admin("Laurence_ku", "  UnitTestAdmin#2026  ") is True
+    print("  PASS whitespace around pasted password is tolerated")
     print("ADMIN UI TESTS PASSED")
 
 
