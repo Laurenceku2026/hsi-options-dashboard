@@ -31,7 +31,7 @@ class _FakeStripe:
         self.session_calls = 0
         self.sub_calls = 0
 
-    def retrieve_checkout_session(self, _sid):
+    def retrieve_checkout_session(self, _sid, **kwargs):
         self.session_calls += 1
         return 200, {
             "id": SID, "mode": "subscription", "status": "complete",
@@ -53,7 +53,7 @@ class _FakeStripe:
 def _install(fake, sign_in_log):
     stripe_billing.retrieve_checkout_session = fake.retrieve_checkout_session
     stripe_billing.retrieve_subscription = fake.retrieve_subscription
-    account_ui._sign_in = lambda email: sign_in_log.append(email)
+    account_ui._sign_in = lambda email, **kwargs: sign_in_log.append(email)
     st.query_params = {"upgrade": "success", "session_id": SID}
 
 
@@ -94,7 +94,7 @@ def main() -> None:
     fake2, signed2 = _FakeStripe(paid=False), []
     _install(fake2, signed2)
     st.query_params["session_id"] = "cs_test_unpaid"
-    fake2.retrieve_checkout_session = lambda _s: (200, {
+    fake2.retrieve_checkout_session = lambda _s, **kwargs: (200, {
         "id": "cs_test_unpaid", "mode": "subscription", "status": "complete",
         "payment_status": "unpaid", "customer_email": "other@example.com",
         "customer": "cus_other", "subscription": "sub_other", "metadata": {"app": "hsi"},

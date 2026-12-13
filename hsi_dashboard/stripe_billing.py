@@ -27,7 +27,8 @@ def _auth_header(key: str) -> str:
 
 
 def _request(
-    method: str, path: str, data: List[Tuple[str, str]] | None = None
+    method: str, path: str, data: List[Tuple[str, str]] | None = None,
+    timeout: int = 25,
 ) -> Tuple[int, Dict[str, Any]]:
     key = billing.stripe_secret_key()
     if not key:
@@ -41,7 +42,7 @@ def _request(
         headers["Content-Type"] = "application/x-www-form-urlencoded"
     req = urllib.request.Request(_API + path, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
         try:
@@ -53,12 +54,54 @@ def _request(
         return 0, {"error": {"message": str(exc)}}
 
 
-def create_checkout_session(email: str, plan: str) -> Tuple[int, Dict[str, Any]]:
-    """Create a subscription Checkout Session; returns (status, payload)."""
+def safe_return_base(return_to: str) -> str:
+    """Validate an absolute origin before using it as a Stripe return URL.
+
+    A Host header must never be able to turn ``success_url`` into an open
+    redirect, so only the origins this dashboard is actually served from are
+    accepted. Live-mode Stripe requires https, so plain-http origins fall back
+    to the configured https base there.
+    """
+    value = (return_to or "").strip().rstrip("/")
+    if not value or not value.startswith(("http://", "https://")):
+        return ""
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.username:
+        return ""
+    host = (parsed.hostname or "").lower()
+    try:
+        port = parsed.port
+    except ValueError:
+        return ""
+    configured = (
+        urllib.parse.urlsplit(billing.public_base_url()).hostname or ""
+    ).lower()
+    allowed = {configured, "115.29.227.169", "localhost", "127.0.0.1"}
+    if not configured:
+        allowed.discard("")
+    if host not in allowed or not host:
+        return ""
+    if parsed.scheme == "http" and billing.stripe_mode() == "live":
+        return ""
+    origin = f"{parsed.scheme}://{host}"
+    if port is not None:
+        origin += f":{port}"
+    return origin
+
+
+def create_checkout_session(
+    email: str, plan: str, return_to: str = ""
+) -> Tuple[int, Dict[str, Any]]:
+    """Create a subscription Checkout Session; returns (status, payload).
+
+    ``return_to`` is the origin the visitor is currently on. Landing back on
+    that same origin avoids a fresh DNS/TLS handshake to another hostname and
+    keeps the existing session cookie in scope.
+    """
     prices = billing.price_ids()
     if plan not in prices:
         return 0, {"error": {"message": f"unknown plan {plan}"}}
-    base = billing.public_base_url()
+    base = safe_return_base(return_to) or billing.public_base_url()
     data: List[Tuple[str, str]] = [
         ("mode", "subscription"),
         ("line_items[0][price]", prices[plan]),
@@ -85,8 +128,14 @@ def create_portal_session(customer_id: str) -> Tuple[int, Dict[str, Any]]:
     )
 
 
-def retrieve_checkout_session(session_id: str) -> Tuple[int, Dict[str, Any]]:
-    return _request("GET", "/v1/checkout/sessions/" + urllib.parse.quote(session_id))
+def retrieve_checkout_session(
+    session_id: str, expand_subscription: bool = False, timeout: int = 25
+) -> Tuple[int, Dict[str, Any]]:
+    """Fetch a Session; ``expand_subscription`` saves a second API round trip."""
+    path = "/v1/checkout/sessions/" + urllib.parse.quote(session_id)
+    if expand_subscription:
+        path += "?" + urllib.parse.urlencode({"expand[]": "subscription"})
+    return _request("GET", path, timeout=timeout)
 
 
 def retrieve_subscription(subscription_id: str) -> Tuple[int, Dict[str, Any]]:

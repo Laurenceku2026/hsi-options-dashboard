@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import secrets
 from datetime import datetime
-from typing import Optional
+from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 
 import streamlit as st
@@ -62,6 +62,50 @@ def guest_id() -> str:
     return gid
 
 
+def _request_header(headers: object, *names: str) -> str:
+    """Read a header case-insensitively from ``st.context.headers``."""
+    try:
+        items = list(headers.items())  # type: ignore[attr-defined]
+    except Exception:
+        return ""
+    for name in names:
+        for key, value in items:
+            if str(key).lower() == name:
+                return str(value).strip()
+    return ""
+
+
+def _origin_from_headers(headers: object) -> str:
+    """Pure helper so the origin derivation can be unit-tested."""
+    if not headers:
+        return ""
+    proto = _request_header(
+        headers, "x-forwarded-proto", "x-forwarded-protocol"
+    ).split(",")[0].strip().lower()
+    host = _request_header(headers, "x-forwarded-host", "host").split(",")[0].strip()
+    if not host:
+        return ""
+    if proto not in ("http", "https"):
+        proto = "http"
+    return f"{proto}://{host}"
+
+
+def current_app_origin() -> str:
+    """Absolute origin of the page the visitor is actually on.
+
+    The Nginx 443 proxy sets X-Forwarded-Proto/Host; direct :8501 access only
+    supplies Host. Stripe's success_url is then built on this same origin, so
+    returning from payment avoids a fresh DNS/TLS handshake to another host
+    and keeps the existing session cookie in scope. The value is validated by
+    ``stripe_billing.safe_return_base`` before it reaches Stripe.
+    """
+    try:
+        headers = st.context.headers
+    except Exception:
+        return ""
+    return _origin_from_headers(headers)
+
+
 def current_email() -> Optional[str]:
     cached = st.session_state.get(_SS_EMAIL)
     if cached:
@@ -111,9 +155,11 @@ def bump(action_key: str) -> None:
     st.session_state[f"quota_nonce::{action_key}"] = secrets.token_hex(8)
 
 
-def _sign_in(email: str) -> None:
+def _sign_in(email: str, rerun: bool = True, query_param: bool = True) -> None:
     # Single funnel for password login, registration and paid-Checkout auto
     # sign-in: record it once so the admin console can show the last 5 logins.
+    # A paid-Checkout return passes rerun=False/query_param=False: this is a
+    # fresh script run, so the first render already sees the signed-in state.
     store.record_login(email)
     st.session_state[_SS_EMAIL] = email
     token = store.make_token(email)
@@ -121,14 +167,16 @@ def _sign_in(email: str) -> None:
         auth._write_cookie(token)
     except Exception:
         pass
-    try:
-        st.query_params[_TOKEN_COOKIE] = token
-    except Exception:
-        pass
+    if query_param:
+        try:
+            st.query_params[_TOKEN_COOKIE] = token
+        except Exception:
+            pass
     store.merge_guest_usage(guest_id(), email)
     if st.session_state.pop(_SS_PENDING, False):
         st.session_state[_SS_PENDING] = True
-    st.rerun()
+    if rerun:
+        st.rerun()
 
 
 def _display_name(email: Optional[str]) -> str:
@@ -139,18 +187,10 @@ def _display_name(email: Optional[str]) -> str:
     return (local[:1].upper() + local[1:]) if local else t("acct_guest")
 
 
-def _sync_subscription_from_stripe(sub_id: str, email: str, customer_id: str) -> None:
-    """Reconcile the local tier from Stripe directly.
-
-    This is the fallback for webhook deliveries that never reach the server:
-    the Checkout return page can verify the session itself instead of waiting
-    for an event that may be blocked upstream.
-    """
-    if not sub_id:
-        return
-    code, sub = stripe_billing.retrieve_subscription(sub_id)
-    if code != 200 or not isinstance(sub, dict):
-        return
+def _apply_subscription(
+    sub: Dict[str, Any], email: str, customer_id: str, fallback_id: str = ""
+) -> None:
+    """Write tier + subscription row from an already-verified Stripe object."""
     status = str(sub.get("status") or "")
     items = (sub.get("items") or {}).get("data") or []
     price_id = ""
@@ -168,7 +208,7 @@ def _sync_subscription_from_stripe(sub_id: str, email: str, customer_id: str) ->
     except (TypeError, ValueError, OSError):
         pass
     store.upsert_subscription(
-        sub_id,
+        str(sub.get("id") or fallback_id),
         email=email,
         customer_id=customer_id,
         price_id=price_id,
@@ -178,6 +218,20 @@ def _sync_subscription_from_stripe(sub_id: str, email: str, customer_id: str) ->
     )
 
 
+def _sync_subscription_from_stripe(sub_id: str, email: str, customer_id: str) -> None:
+    """Fallback when the Session response has no expanded subscription object.
+
+    Webhook delivery is the primary path, but the Checkout return page can
+    verify the session itself instead of waiting for an upstream event.
+    """
+    if not sub_id:
+        return
+    code, sub = stripe_billing.retrieve_subscription(sub_id)
+    if code != 200 or not isinstance(sub, dict):
+        return
+    _apply_subscription(sub, email, customer_id, fallback_id=sub_id)
+
+
 def handle_checkout_return() -> None:
     """Auto sign-in and immediate entitlement after a paid Checkout returns.
 
@@ -185,6 +239,10 @@ def handle_checkout_return() -> None:
     fresh browser session, so the login cookie may not be present even though
     the customer already registered. Verify the session server-side, then
     issue our own session token and reconcile the subscription right away.
+
+    Speed matters on this path: one expanded API call, a short timeout, and
+    no ``st.rerun()`` / URL-token handoff, so the whole Streamlit script runs
+    only once before the dashboard is shown.
     """
     try:
         params = st.query_params
@@ -206,7 +264,9 @@ def handle_checkout_return() -> None:
     store.init_db()
     if store.event_seen(dedupe):
         return
-    code, sess = stripe_billing.retrieve_checkout_session(sid)
+    code, sess = stripe_billing.retrieve_checkout_session(
+        sid, expand_subscription=True, timeout=10
+    )
     if code != 200 or not isinstance(sess, dict):
         return
     if str(sess.get("mode") or "") != "subscription":
@@ -231,9 +291,17 @@ def handle_checkout_return() -> None:
             return
     if customer_id:
         store.link_customer(email, customer_id)
-    _sync_subscription_from_stripe(str(sess.get("subscription") or ""), email, customer_id)
+    sub_payload = sess.get("subscription")
+    if isinstance(sub_payload, dict) and sub_payload.get("id"):
+        # expand[]=subscription already gave us the verified object: skip the
+        # second Stripe round trip entirely.
+        _apply_subscription(sub_payload, email, customer_id)
+    else:
+        _sync_subscription_from_stripe(
+            str(sess.get("subscription") or ""), email, customer_id
+        )
     store.mark_event_processed(dedupe, "checkout.session.completed")
-    _sign_in(email)
+    _sign_in(email, rerun=False, query_param=False)
 
 
 def _render_account_form() -> None:
@@ -300,18 +368,22 @@ def _prepare_checkout_session(email: str, plan: str) -> Optional[str]:
     plain anchor, so one click goes straight to Stripe. Previously the button
     only created a Session and then showed a second "open checkout" link.
     """
+    origin = current_app_origin()
     cached = st.session_state.get(_CHECKOUT_CACHE)
     if (
         isinstance(cached, dict)
         and cached.get("email") == email
         and cached.get("plan") == plan
+        and cached.get("origin") == origin
         and cached.get("url")
     ):
         return str(cached["url"])
-    code, payload = stripe_billing.create_checkout_session(email, plan)
+    code, payload = stripe_billing.create_checkout_session(
+        email, plan, return_to=origin
+    )
     url = str(payload.get("url") or "") if code == 200 else ""
     st.session_state[_CHECKOUT_CACHE] = {
-        "email": email, "plan": plan, "url": url,
+        "email": email, "plan": plan, "origin": origin, "url": url,
     }
     return url or None
 
