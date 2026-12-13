@@ -36,22 +36,25 @@ location ^~ /legal/ {
 NGINX
 chmod 644 "$SNIPPET"
 
-# 3. Locate the config holding the domain's 443 server block.
+# 3. Locate the config holding the domain's 443 server block. Resolve the
+#    symlink: sites-enabled entries are links, and a backup left in that
+#    directory would make nginx load the same config twice.
 CONF=""
-for f in /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf; do
+for f in /etc/nginx/sites-enabled/* /etc/nginx/sites-available/* /etc/nginx/conf.d/*.conf; do
   [[ -f "$f" ]] || continue
-  if grep -q "server_name hsi.techlife-suite.com;" "$f"; then CONF="$f"; break; fi
+  if grep -q "server_name hsi.techlife-suite.com;" "$f"; then CONF="$(readlink -f "$f")"; break; fi
 done
 if [[ -z "$CONF" ]]; then
   echo "ERROR: no nginx config with server_name hsi.techlife-suite.com" >&2
   exit 1
 fi
-echo "Using nginx config: $CONF"
+BACKUP="/root/hsi-nginx-backup-${STAMP}.conf"
+echo "Using nginx config: $CONF (backup: $BACKUP)"
 
 if grep -q "snippets/hsi-legal.conf" "$CONF"; then
   echo "include already present, skipping insert"
 else
-  cp -a "$CONF" "${CONF}.bak-${STAMP}"
+  cp -a "$CONF" "$BACKUP"
   python3 - "$CONF" <<'PY'
 import sys
 p = sys.argv[1]
@@ -69,7 +72,7 @@ open(p, "w", encoding="utf-8").write(s)
 PY
   if ! nginx -t 2>&1; then
     echo "nginx -t FAILED, restoring backup" >&2
-    cp -a "${CONF}.bak-${STAMP}" "$CONF"
+    cp -a "$BACKUP" "$CONF"
     nginx -t >/dev/null 2>&1 || true
     exit 1
   fi
@@ -80,6 +83,6 @@ systemctl reload nginx
 
 echo "--- checking ---"
 for page in terms privacy refund disclaimer; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "https://127.0.0.1/legal/${page}.html" -H 'Host: hsi.techlife-suite.com' -k)
+  code=$(curl -s -o /dev/null -w '%{http_code}' --resolve "hsi.techlife-suite.com:443:127.0.0.1" "https://hsi.techlife-suite.com/legal/${page}.html")
   echo "https://hsi.techlife-suite.com/legal/${page}.html -> ${code}"
 done
