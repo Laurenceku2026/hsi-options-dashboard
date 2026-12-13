@@ -285,6 +285,37 @@ def _open_account_dialog() -> None:
     _dlg()
 
 
+_CHECKOUT_CACHE = "acct_checkout_prepared"
+
+
+def _expire_checkout_session() -> None:
+    """link_button on_click: that URL has been used, prepare a fresh one later."""
+    st.session_state.pop(_CHECKOUT_CACHE, None)
+
+
+def _prepare_checkout_session(email: str, plan: str) -> Optional[str]:
+    """Return a ready Checkout URL, cached per (email, plan).
+
+    The URL has to exist *before* the CTA is rendered: ``st.link_button`` is a
+    plain anchor, so one click goes straight to Stripe. Previously the button
+    only created a Session and then showed a second "open checkout" link.
+    """
+    cached = st.session_state.get(_CHECKOUT_CACHE)
+    if (
+        isinstance(cached, dict)
+        and cached.get("email") == email
+        and cached.get("plan") == plan
+        and cached.get("url")
+    ):
+        return str(cached["url"])
+    code, payload = stripe_billing.create_checkout_session(email, plan)
+    url = str(payload.get("url") or "") if code == 200 else ""
+    st.session_state[_CHECKOUT_CACHE] = {
+        "email": email, "plan": plan, "url": url,
+    }
+    return url or None
+
+
 def _open_plan_dialog() -> None:
     @st.dialog(t("acct_plan_title"))
     def _dlg() -> None:
@@ -302,16 +333,19 @@ def _open_plan_dialog() -> None:
         if not billing.checkout_ready():
             st.info(t("acct_error_generic"))
             return
-        if st.button(t("acct_checkout_cta"), type="primary", use_container_width=True,
-                     key="acct_checkout_btn"):
-            code, payload = stripe_billing.create_checkout_session(
-                current_email() or "", chosen
+        url = _prepare_checkout_session(current_email() or "", chosen)
+        if url:
+            st.link_button(
+                t("acct_checkout_cta"), url, type="primary",
+                use_container_width=True, key="acct_checkout_link",
+                on_click=_expire_checkout_session,
             )
-            url = payload.get("url") if code == 200 else None
-            if url:
-                st.link_button(t("acct_checkout_open"), url, use_container_width=True)
-            else:
-                st.error(t("acct_error_generic"))
+            st.caption(t("acct_checkout_hint"))
+        else:
+            st.error(t("acct_error_generic"))
+            if st.button(t("acct_checkout_retry"), key="acct_checkout_retry_btn"):
+                _expire_checkout_session()
+                st.rerun()
     _dlg()
 
 

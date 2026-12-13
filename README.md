@@ -100,6 +100,10 @@ USE_MOCK_DATA = false
 手动刷新数据、导出 Excel、全局智能解读。点「升级到专业版」时才要求邮箱 + 密码登录/注册，
 专业版不限次数；界面不展示内部规则。
 
+升级付款为**一次点击直达**：打开方案 dialog 时即按当前账号与方案预先建立 Stripe Checkout Session 并缓存（换账号或换方案才重建），
+所以「前往付款」本身就是一个链接按钮，点击后在新分页直接打开 Stripe 付款页，不再需要先创建 Session、再点「开启付款页」。
+付款完成后 Stripe 以 `success_url` 回到本站，`handle_checkout_return()` 自动登录并即时升为专业版；Session 建立失败时 dialog 显示「重试」。
+
 | 路径 | 说明 |
 |------|------|
 | `hsi_dashboard/store.py` | ECS 本地 SQLite（users / usage_events / subscriptions / processed_events），PBKDF2 密码、HMAC 会话、幂等计数、事件去重 |
@@ -147,6 +151,7 @@ python3 -c "import hashlib; print(hashlib.sha256(b'YOUR_PASSWORD').hexdigest())"
 .venv/Scripts/python.exe scripts/test_app_ui.py
 .venv/Scripts/python.exe scripts/test_lang_switch.py
 .venv/Scripts/python.exe scripts/test_checkout_return.py
+.venv/Scripts/python.exe scripts/test_checkout_direct.py
 .venv/Scripts/python.exe scripts/test_admin_store.py
 .venv/Scripts/python.exe scripts/test_admin_ui.py
 ```

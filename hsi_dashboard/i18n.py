@@ -395,6 +395,8 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "acct_plan_quarterly": "季費 HK$198",
         "acct_plan_yearly": "年費 HK$688",
         "acct_checkout_cta": "前往付款",
+        "acct_checkout_hint": "點選後直接前往 Stripe 付款頁（新分頁開啟）；付款完成後本頁會自動升級為專業版。",
+        "acct_checkout_retry": "重試",
         "acct_checkout_open": "開啟付款頁",
         "acct_portal_open": "開啟管理頁",
         # Administrator console (gear → sign-in → user management)
@@ -844,6 +846,8 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "acct_plan_quarterly": "Quarterly HK$198",
         "acct_plan_yearly": "Yearly HK$688",
         "acct_checkout_cta": "Continue to checkout",
+        "acct_checkout_hint": "One click takes you straight to Stripe checkout in a new tab. This page upgrades automatically once payment completes.",
+        "acct_checkout_retry": "Retry",
         "acct_checkout_open": "Open checkout",
         "acct_portal_open": "Open billing portal",
         # Administrator console (gear -> sign-in -> user management)
