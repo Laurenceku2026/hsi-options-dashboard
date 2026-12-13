@@ -1,0 +1,14 @@
+[Unit]
+Description=HSI options dashboard Stripe webhook receiver
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/hsi-options-dashboard
+EnvironmentFile=/etc/hsi-dashboard/stripe.env
+ExecStart=/opt/hsi-options-dashboard/.venv/bin/python /opt/hsi-options-dashboard/stripe_webhook_service.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

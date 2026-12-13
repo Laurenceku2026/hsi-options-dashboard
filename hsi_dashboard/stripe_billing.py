@@ -1,0 +1,132 @@
+"""Minimal Stripe REST client + webhook signature verification.
+
+Uses only the Python standard library so the Streamlit app and the standalone
+webhook service need no extra pip package on the ECS box.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any, Dict, List, Tuple
+
+from hsi_dashboard import billing
+
+_API = "https://api.stripe.com"
+_API_VERSION = "2024-06-20"
+_SIG_TOLERANCE = 300
+
+
+def _auth_header(key: str) -> str:
+    return "Basic " + base64.b64encode((key + ":").encode()).decode()
+
+
+def _request(
+    method: str, path: str, data: List[Tuple[str, str]] | None = None
+) -> Tuple[int, Dict[str, Any]]:
+    key = billing.stripe_secret_key()
+    if not key:
+        return 0, {"error": {"message": "STRIPE_SECRET_KEY not configured"}}
+    body = urllib.parse.urlencode(data).encode() if data else None
+    headers = {
+        "Authorization": _auth_header(key),
+        "Stripe-Version": _API_VERSION,
+    }
+    if body is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    req = urllib.request.Request(_API + path, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            return resp.status, json.loads(resp.read().decode())
+    except urllib.error.HTTPError as exc:
+        try:
+            payload = json.loads(exc.read().decode() or "{}")
+        except Exception:
+            payload = {}
+        return exc.code, payload
+    except Exception as exc:  # network failure, timeout
+        return 0, {"error": {"message": str(exc)}}
+
+
+def create_checkout_session(email: str, plan: str) -> Tuple[int, Dict[str, Any]]:
+    """Create a subscription Checkout Session; returns (status, payload)."""
+    prices = billing.price_ids()
+    if plan not in prices:
+        return 0, {"error": {"message": f"unknown plan {plan}"}}
+    base = billing.public_base_url()
+    data: List[Tuple[str, str]] = [
+        ("mode", "subscription"),
+        ("line_items[0][price]", prices[plan]),
+        ("line_items[0][quantity]", "1"),
+        ("success_url", base + "/?upgrade=success&session_id={CHECKOUT_SESSION_ID}"),
+        ("cancel_url", base + "/?upgrade=cancel"),
+        ("metadata[app]", "hsi"),
+        ("subscription_data[metadata][app]", "hsi"),
+        ("allow_promotion_codes", "true"),
+    ]
+    if email:
+        data.append(("customer_email", email))
+        data.append(("client_reference_id", email))
+    return _request("POST", "/v1/checkout/sessions", data)
+
+
+def create_portal_session(customer_id: str) -> Tuple[int, Dict[str, Any]]:
+    if not customer_id:
+        return 0, {"error": {"message": "no stripe customer"}}
+    return _request(
+        "POST",
+        "/v1/billing_portal/sessions",
+        [("customer", customer_id), ("return_url", billing.public_base_url() + "/")],
+    )
+
+
+def retrieve_checkout_session(session_id: str) -> Tuple[int, Dict[str, Any]]:
+    return _request("GET", "/v1/checkout/sessions/" + urllib.parse.quote(session_id))
+
+
+def verify_webhook_signature(
+    raw_body: bytes, sig_header: str, secret: str = "", tolerance: int = _SIG_TOLERANCE
+) -> Dict[str, Any]:
+    """Stripe ``Stripe-Signature`` verification (v1 HMAC-SHA256 over ``t.body``)."""
+    secret = secret or billing.stripe_webhook_secret()
+    if not secret:
+        return {"ok": False, "reason": "webhook secret not configured"}
+    if not sig_header:
+        return {"ok": False, "reason": "missing Stripe-Signature header"}
+    timestamp = None
+    signatures: List[str] = []
+    for part in sig_header.split(","):
+        key, _, value = part.strip().partition("=")
+        if key == "t":
+            try:
+                timestamp = int(value)
+            except ValueError:
+                pass
+        elif key == "v1":
+            signatures.append(value)
+    if timestamp is None or not signatures:
+        return {"ok": False, "reason": "malformed signature header"}
+    if abs(int(time.time()) - timestamp) > tolerance:
+        return {"ok": False, "reason": "timestamp outside tolerance"}
+    try:
+        text = raw_body.decode("utf-8")
+    except UnicodeDecodeError:
+        return {"ok": False, "reason": "body is not utf-8"}
+    signed = f"{timestamp}.{text}"
+    expected = hmac.new(secret.encode(), signed.encode(), hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(expected, s) for s in signatures):
+        return {"ok": False, "reason": "signature mismatch"}
+    return {"ok": True, "reason": ""}
+
+
+def parse_event(raw_body: bytes) -> Dict[str, Any]:
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+        return payload if isinstance(payload, dict) else {}
+    except (ValueError, UnicodeDecodeError):
+        return {}

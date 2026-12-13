@@ -94,6 +94,33 @@ USE_MOCK_DATA = false
 
 5. 无 OpenD 时可设 `USE_MOCK_DATA = true` 或界面打开「演示数据」验收 UI。
 
+## 账户与订阅（阶段 B）
+
+当前看板**免登录公开访问**：所有内容可直接浏览，仅以下动作消耗次数（免费 30 次终身）：
+手动刷新数据、导出 Excel、全局智能解读。点「升级到专业版」时才要求邮箱 + 密码登录/注册，
+专业版不限次数；界面不展示内部规则。
+
+| 路径 | 说明 |
+|------|------|
+| `hsi_dashboard/store.py` | ECS 本地 SQLite（users / usage_events / subscriptions / processed_events），PBKDF2 密码、HMAC 会话、幂等计数、事件去重 |
+| `hsi_dashboard/account_ui.py` | 侧栏账户区、登录/注册、方案选择、计费守卫 |
+| `hsi_dashboard/billing.py` / `stripe_billing.py` | test/live 三支 Price 映射、Checkout / Portal REST 封装、Webhook 验签 |
+| `stripe_webhook_service.py` | 4242 端口独立 webhook 服务（Nginx 已转发 `/stripe/webhook`） |
+| `scripts/hsi-stripe-webhook.service` | systemd unit |
+| `scripts/stripe.env.example` | 环境变量模板（不含真实密钥） |
+
+密钥只放 ECS 的 `/etc/hsi-dashboard/stripe.env`（600），不进 Git；切换环境只需改 `STRIPE_MODE`。
+Webhook 事件至少订阅：`checkout.session.completed`、`invoice.paid`、`invoice.payment_failed`、
+`customer.subscription.updated`、`customer.subscription.deleted`。
+
+本地验证：
+
+```
+.venv/Scripts/python.exe scripts/test_billing.py
+.venv/Scripts/python.exe scripts/test_webhook_service.py
+.venv/Scripts/python.exe scripts/test_app_ui.py
+```
+
 ## 项目结构
 
 | 路径 | 说明 |

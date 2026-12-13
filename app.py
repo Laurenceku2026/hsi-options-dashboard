@@ -59,6 +59,7 @@ from hsi_dashboard.turnover_flow import (
 from hsi_dashboard.tick_flow import tick_coverage_state, tick_source_summary
 from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
+from hsi_dashboard import account_ui
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
@@ -521,11 +522,24 @@ def show_fetch_status(data: DashboardData, use_mock: bool) -> None:
         st.sidebar.success(t("last_fetch_ok", time=data.fetched_at, endpoint=data.endpoint))
 
 
+def _on_export_click() -> None:
+    """Charge one use when the Excel file is actually downloaded."""
+    if account_ui.charge("excel_export"):
+        account_ui.bump("excel_export")
+
+
 def main():
     inject_dashboard_typography()
-    # Public dashboard: no login gate and no admin gear while the future
-    # user / subscription portal is still being designed. The auth module is
-    # kept in the repo but is not wired into the app.
+    # Public dashboard: content needs no login. The sidebar account header only
+    # reports identity / remaining uses and offers the upgrade entry.
+    account_ui.render_account_header()
+    try:
+        _main_body()
+    finally:
+        account_ui.render_account_footer()
+
+
+def _main_body():
     render_title_and_lang()
     render_note(t("app_caption"))
 
@@ -534,8 +548,16 @@ def main():
     prev_key = previous_trading_day_key()
     prev_oi = oi_for_date(prev_key) if prev_key else None
 
-    if st.button(t("btn_manual_refresh"), type="primary", key="btn_manual_refresh"):
-        ensure_dashboard(host, port, use_mock, prev_oi, force=True)
+    refresh_clicked = st.button(
+        t("btn_manual_refresh"),
+        type="primary",
+        key="btn_manual_refresh",
+        disabled=not account_ui.can_consume(),
+    )
+    if refresh_clicked:
+        if account_ui.charge("manual_refresh"):
+            ensure_dashboard(host, port, use_mock, prev_oi, force=True)
+            account_ui.bump("manual_refresh")
     else:
         ensure_dashboard(host, port, use_mock, prev_oi, force=False)
 
@@ -653,6 +675,8 @@ def main():
             data=xlsx_bytes,
             file_name=f"HSI_options_{datetime.now(ZoneInfo('Asia/Hong_Kong')).strftime('%Y%m%d_%H%M')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            disabled=not account_ui.can_consume(),
+            on_click=_on_export_click,
         )
         st.caption(t("export_caption"))
     except Exception as exc:
@@ -751,7 +775,12 @@ def main():
         board_profiles=board_profiles,
         scope="global",
     )
-    render_ai_oic_insight(global_ctx, "global")
+    render_ai_oic_insight(
+        global_ctx,
+        "global",
+        quota_guard=lambda: account_ui.charge("ai_insight"),
+        on_consumed=lambda: account_ui.bump("ai_insight"),
+    )
 
     now_hk = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M %Z")
     session = t("session_ok") if hk_session_allows_signal() else t("session_wait")

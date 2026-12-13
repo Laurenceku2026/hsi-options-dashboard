@@ -529,7 +529,12 @@ def _render_insight_panel(insight: str, err_msg: str, warn_msg: str) -> None:
             st.markdown(body)
 
 
-def render_ai_oic_insight(context: Dict[str, Any], board_key: str) -> None:
+def render_ai_oic_insight(
+    context: Dict[str, Any],
+    board_key: str,
+    quota_guard=None,
+    on_consumed=None,
+) -> None:
     """Disclaimer + button in expander; results shown below in a tall panel."""
     from hsi_dashboard.ui_typography import render_note
 
@@ -549,24 +554,28 @@ def render_ai_oic_insight(context: Dict[str, Any], board_key: str) -> None:
         else:
             btn_key = f"ai_btn_{safe_board}"
             if st.button(t("ai_btn"), key=btn_key, type="primary"):
-                st.session_state.pop("ai_stale_due_r", None)
-                st.session_state[err_key] = ""
-                st.session_state[warn_key] = ""
-                st.session_state[state_key] = ""
-                try:
-                    text = call_deepseek_with_progress(context, get_lang())
-                except ValueError:
-                    st.session_state[err_key] = t("ai_no_key")
-                except Exception as e:
-                    st.session_state[state_key] = generate_rule_insight(context)
-                    st.session_state[warn_key] = t("ai_fail_fallback", err=str(e)[:300])
-                else:
-                    text = (text or "").strip()
-                    if not text:
+                allowed = True if quota_guard is None else quota_guard()
+                if allowed:
+                    st.session_state.pop("ai_stale_due_r", None)
+                    st.session_state[err_key] = ""
+                    st.session_state[warn_key] = ""
+                    st.session_state[state_key] = ""
+                    try:
+                        text = call_deepseek_with_progress(context, get_lang())
+                    except ValueError:
+                        st.session_state[err_key] = t("ai_no_key")
+                    except Exception as e:
                         st.session_state[state_key] = generate_rule_insight(context)
-                        st.session_state[warn_key] = t("ai_fallback_local")
+                        st.session_state[warn_key] = t("ai_fail_fallback", err=str(e)[:300])
                     else:
-                        st.session_state[state_key] = text
+                        text = (text or "").strip()
+                        if not text:
+                            st.session_state[state_key] = generate_rule_insight(context)
+                            st.session_state[warn_key] = t("ai_fallback_local")
+                        else:
+                            st.session_state[state_key] = text
+                    if on_consumed is not None:
+                        on_consumed()
 
     insight = (st.session_state.get(state_key) or "").strip()
     err_msg = (st.session_state.get(err_key) or "").strip()
