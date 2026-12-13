@@ -89,6 +89,19 @@ def retrieve_checkout_session(session_id: str) -> Tuple[int, Dict[str, Any]]:
     return _request("GET", "/v1/checkout/sessions/" + urllib.parse.quote(session_id))
 
 
+def retrieve_subscription(subscription_id: str) -> Tuple[int, Dict[str, Any]]:
+    """Used to reconcile entitlement when a webhook never reaches the server."""
+    return _request("GET", "/v1/subscriptions/" + urllib.parse.quote(subscription_id))
+
+
+def retrieve_customer(customer_id: str) -> Tuple[int, Dict[str, Any]]:
+    return _request("GET", "/v1/customers/" + urllib.parse.quote(customer_id))
+
+
+def list_subscriptions(limit: int = 100) -> Tuple[int, Dict[str, Any]]:
+    return _request("GET", f"/v1/subscriptions?limit={limit}&status=all")
+
+
 def verify_webhook_signature(
     raw_body: bytes, sig_header: str, secret: str = "", tolerance: int = _SIG_TOLERANCE
 ) -> Dict[str, Any]:

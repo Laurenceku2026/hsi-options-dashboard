@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import secrets
+from datetime import datetime
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 from streamlit.components.v1 import html as components_html
@@ -21,6 +23,8 @@ _SS_GUEST = "acct_guest_id"
 _SS_PENDING = "acct_pending_upgrade"
 _GUEST_COOKIE = "hsi_guest"
 _TOKEN_COOKIE = "hsi_auth"
+_ACTIVE_SUB_STATUS = {"active", "trialing"}
+_ENDED_SUB_STATUS = {"canceled", "unpaid", "incomplete_expired", "paused"}
 
 
 def _write_guest_cookie(gid: str) -> None:
@@ -124,6 +128,108 @@ def _sign_in(email: str) -> None:
     st.rerun()
 
 
+def _display_name(email: Optional[str]) -> str:
+    """Short sidebar name: local part of the email, first letter capitalised."""
+    if not email:
+        return t("acct_guest")
+    local = str(email).split("@", 1)[0].strip()
+    return (local[:1].upper() + local[1:]) if local else t("acct_guest")
+
+
+def _sync_subscription_from_stripe(sub_id: str, email: str, customer_id: str) -> None:
+    """Reconcile the local tier from Stripe directly.
+
+    This is the fallback for webhook deliveries that never reach the server:
+    the Checkout return page can verify the session itself instead of waiting
+    for an event that may be blocked upstream.
+    """
+    if not sub_id:
+        return
+    code, sub = stripe_billing.retrieve_subscription(sub_id)
+    if code != 200 or not isinstance(sub, dict):
+        return
+    status = str(sub.get("status") or "")
+    items = (sub.get("items") or {}).get("data") or []
+    price_id = ""
+    if items and isinstance(items[0], dict):
+        price_id = str((items[0].get("price") or {}).get("id", ""))
+    if status in _ACTIVE_SUB_STATUS:
+        store.set_pro(email, customer_id, price_id)
+    elif status in _ENDED_SUB_STATUS:
+        store.set_free(email)
+    end = ""
+    try:
+        raw = sub.get("current_period_end")
+        if raw:
+            end = datetime.fromtimestamp(int(raw), ZoneInfo("Asia/Hong_Kong")).isoformat()
+    except (TypeError, ValueError, OSError):
+        pass
+    store.upsert_subscription(
+        sub_id,
+        email=email,
+        customer_id=customer_id,
+        price_id=price_id,
+        status=status,
+        current_period_end=end,
+        metadata_app=str((sub.get("metadata") or {}).get("app", "")),
+    )
+
+
+def handle_checkout_return() -> None:
+    """Auto sign-in and immediate entitlement after a paid Checkout returns.
+
+    Stripe calls ``/?upgrade=success&session_id={CHECKOUT_SESSION_ID}`` in a
+    fresh browser session, so the login cookie may not be present even though
+    the customer already registered. Verify the session server-side, then
+    issue our own session token and reconcile the subscription right away.
+    """
+    try:
+        params = st.query_params
+        if str(params.get("upgrade") or "") != "success":
+            return
+        sid = str(params.get("session_id") or "")
+    except Exception:
+        return
+    # One-shot: strip markers before any rerun so the URL stays clean.
+    try:
+        for key in ("upgrade", "session_id"):
+            if key in params:
+                del params[key]
+    except Exception:
+        pass
+    dedupe = "checkout_return:" + sid
+    if not sid or store.event_seen(dedupe):
+        return
+    code, sess = stripe_billing.retrieve_checkout_session(sid)
+    if code != 200 or not isinstance(sess, dict):
+        return
+    if str(sess.get("mode") or "") != "subscription":
+        return
+    if str(sess.get("status") or "") != "complete":
+        return
+    if str(sess.get("payment_status") or "") not in ("paid", "no_payment_required"):
+        return
+    if str((sess.get("metadata") or {}).get("app") or "") != "hsi":
+        return
+    email = str(
+        sess.get("customer_email") or sess.get("client_reference_id") or ""
+    ).strip().lower()
+    if not email:
+        return
+    customer_id = str(sess.get("customer") or "")
+    if not store.get_account(email):
+        # Paid without a local account (e.g. registration state lost in the
+        # Checkout redirect). Create one with an unguessable password.
+        ok, _reason = store.create_user(email, secrets.token_urlsafe(24))
+        if not ok:
+            return
+    if customer_id:
+        store.link_customer(email, customer_id)
+    _sync_subscription_from_stripe(str(sess.get("subscription") or ""), email, customer_id)
+    store.mark_event_processed(dedupe, "checkout.session.completed")
+    _sign_in(email)
+
+
 def _render_account_form() -> None:
     st.caption(t("acct_login_required"))
     mode = st.radio(
@@ -225,7 +331,7 @@ def render_account_header() -> None:
     store.init_db()
     email = current_email()
     q = quota()
-    st.sidebar.caption(f"{t('acct_user')}: {email or t('acct_guest')}")
+    st.sidebar.caption(f"{t('acct_user')}: {_display_name(email)}")
     if q["unlimited"]:
         st.sidebar.caption(t("acct_pro"))
     else:
