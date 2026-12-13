@@ -121,6 +121,29 @@ Webhook 事件至少订阅：`checkout.session.completed`、`invoice.paid`、`in
 .venv/Scripts/python.exe scripts/test_app_ui.py
 ```
 
+## 公開條款頁（Stripe Checkout 用）
+
+四個靜態頁放在 `site/legal/`，部署腳本 `scripts/ecs_setup_legal.sh` 會把它們裝到 ECS 的
+`/var/www/hsi-legal/`，並在 `hsi.techlife-suite.com` 的 443 server 塊加入
+`include snippets/hsi-legal.conf;`。腳本可重複執行，會先備份設定、`nginx -t` 失敗自動回滾。
+
+| 頁面 | 公開 URL |
+|------|----------|
+| 服務條款 | `https://hsi.techlife-suite.com/legal/terms.html` |
+| 私隱政策 | `https://hsi.techlife-suite.com/legal/privacy.html` |
+| 退款政策 | `https://hsi.techlife-suite.com/legal/refund.html` |
+| 免責聲明 | `https://hsi.techlife-suite.com/legal/disclaimer.html` |
+
+Stripe Dashboard 的 Checkout / Customer Portal 設定填 **terms** 與 **privacy** 兩支 URL；
+退款與免責已在四頁頂部互鏈，不需另外設定。頁內聯絡一律 `Techlife2027@gmail.com`，
+AI 免責只寫「AI 生成內容可能有誤」，不展示內部規則。
+
+部署（在 ECS 上，倉庫已更新後）：
+
+```bash
+sudo bash /opt/hsi-options-dashboard/scripts/ecs_setup_legal.sh
+```
+
 ## 项目结构
 
 | 路径 | 说明 |
