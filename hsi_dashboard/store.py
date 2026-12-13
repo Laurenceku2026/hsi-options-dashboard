@@ -1,0 +1,561 @@
+"""ECS-local SQLite store for accounts, quotas and Stripe subscription state.
+
+Design notes
+------------
+* One SQLite file on the ECS disk (``data/hsi_billing.sqlite3`` by default,
+  overridable with ``HSI_DB_PATH``). No external identity provider, no new
+  service dependency for the Streamlit process itself.
+* Passwords are PBKDF2-HMAC-SHA256; sessions are HMAC-signed tokens whose
+  payload embeds a short prefix of the password hash, so a password change
+  invalidates every outstanding session.
+* Quota charging is a single ``BEGIN IMMEDIATE`` transaction with a unique
+  ``dedupe_key``: Streamlit reruns / double clicks never double-charge, and
+  a failed action can be rolled back with :func:`refund`.
+* ``processed_events`` gives webhook handlers at-most-once semantics keyed by
+  Stripe ``event.id``.
+
+The module is deliberately free of Streamlit imports so it can be unit tested
+and shared with the standalone webhook service.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+from zoneinfo import ZoneInfo
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_ROOT / "data"
+DB_PATH = Path(os.environ.get("HSI_DB_PATH", str(DATA_DIR / "hsi_billing.sqlite3")))
+SECRET_PATH = Path(
+    os.environ.get("HSI_AUTH_SECRET_FILE", str(DATA_DIR / ".auth_secret"))
+)
+
+FREE_QUOTA = 30
+_PBKDF2_ITERATIONS = 260_000
+_SALT_BYTES = 16
+_DKLEN = 32
+_TOKEN_TTL = 12 * 60 * 60
+_COOKIE_NAME = "hsi_auth"
+_GUEST_COOKIE = "hsi_guest"
+
+# The three billable actions. Everything else on the dashboard stays public.
+ACTION_KEYS = ("manual_refresh", "excel_export", "ai_insight")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    email                TEXT PRIMARY KEY,
+    password_salt        TEXT NOT NULL,
+    password_hash        TEXT NOT NULL,
+    iterations           INTEGER NOT NULL,
+    role                 TEXT NOT NULL DEFAULT 'viewer',
+    active               INTEGER NOT NULL DEFAULT 1,
+    created_at           TEXT NOT NULL,
+    last_login           TEXT,
+    stripe_customer_id   TEXT,
+    subscription_tier    TEXT NOT NULL DEFAULT 'free',
+    subscription_expires_at TEXT,
+    free_used            INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS usage_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor        TEXT NOT NULL,
+    action_key   TEXT NOT NULL,
+    dedupe_key   TEXT NOT NULL UNIQUE,
+    charged      INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_actor ON usage_events(actor, charged);
+CREATE TABLE IF NOT EXISTS subscriptions (
+    stripe_subscription_id TEXT PRIMARY KEY,
+    email                  TEXT,
+    stripe_customer_id     TEXT,
+    price_id               TEXT,
+    status                 TEXT,
+    current_period_end     TEXT,
+    metadata_app           TEXT,
+    updated_at             TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sub_customer ON subscriptions(stripe_customer_id);
+CREATE TABLE IF NOT EXISTS processed_events (
+    event_id     TEXT PRIMARY KEY,
+    event_type   TEXT,
+    processed_at TEXT NOT NULL
+);
+"""
+
+
+def _now_hk() -> str:
+    return datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def _connect() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=10, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=8000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init_db() -> None:
+    """Idempotent schema creation; also used by the webhook service."""
+    conn = _connect()
+    try:
+        conn.executescript(_SCHEMA)
+    finally:
+        conn.close()
+    try:
+        os.chmod(DB_PATH, 0o600)
+    except OSError:
+        pass
+
+
+# --------------------------------------------------------------------------
+# Secrets, passwords, tokens
+# --------------------------------------------------------------------------
+def _b64u_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _b64u_decode(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def server_secret() -> bytes:
+    env = os.environ.get("HSI_AUTH_SECRET")
+    if env:
+        return env.encode("utf-8")
+    try:
+        import streamlit as st
+
+        val = st.secrets.get("AUTH_SECRET_KEY")
+        if val:
+            return str(val).encode("utf-8")
+    except Exception:
+        pass
+    if SECRET_PATH.exists():
+        return SECRET_PATH.read_bytes().strip()
+    raw = secrets.token_bytes(32)
+    SECRET_PATH.parent.mkdir(parents=True, exist_ok=True)
+    SECRET_PATH.write_bytes(raw)
+    try:
+        os.chmod(SECRET_PATH, 0o600)
+    except OSError:
+        pass
+    return raw
+
+
+def hash_password(password: str, salt: Optional[bytes] = None) -> Dict[str, Any]:
+    salt = salt or secrets.token_bytes(_SALT_BYTES)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS, dklen=_DKLEN
+    )
+    return {"salt": salt.hex(), "hash": digest.hex(), "iterations": _PBKDF2_ITERATIONS}
+
+
+def verify_password(password: str, rec: Dict[str, Any]) -> bool:
+    try:
+        # Accept both the hash_password() shape and a raw sqlite3 users row.
+        salt = bytes.fromhex(rec.get("salt") or rec.get("password_salt") or "")
+        expected = bytes.fromhex(rec.get("hash") or rec.get("password_hash") or "")
+        iterations = int(rec.get("iterations", _PBKDF2_ITERATIONS))
+    except (KeyError, ValueError, TypeError):
+        return False
+    got = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, iterations, dklen=len(expected)
+    )
+    return hmac.compare_digest(got, expected)
+
+
+def _valid_email(email: str) -> bool:
+    email = (email or "").strip().lower()
+    if not (3 <= len(email) <= 254):
+        return False
+    if email.count("@") != 1:
+        return False
+    local, domain = email.rsplit("@", 1)
+    if not local or not domain or "." not in domain:
+        return False
+    return all(ch.isalnum() or ch in "._+-@" for ch in email)
+
+
+def create_user(email: str, password: str) -> Tuple[bool, str]:
+    email = (email or "").strip().lower()
+    if not _valid_email(email):
+        return False, "bad_email"
+    if len(password or "") < 8:
+        return False, "short_password"
+    rec = hash_password(password)
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        exists = conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone()
+        if exists:
+            conn.execute("ROLLBACK")
+            return False, "exists"
+        conn.execute(
+            "INSERT INTO users (email,password_salt,password_hash,iterations,created_at)"
+            " VALUES (?,?,?,?,?)",
+            (email, rec["salt"], rec["hash"], rec["iterations"], _now_hk()),
+        )
+        conn.execute("COMMIT")
+        return True, "created"
+    except sqlite3.Error as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return False, f"db_error:{exc}"
+    finally:
+        conn.close()
+
+
+def authenticate(email: str, password: str) -> Tuple[bool, str]:
+    email = (email or "").strip().lower()
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        # Constant-ish work so a missing account is not trivially distinguishable.
+        hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), b"\x00" * _SALT_BYTES,
+            _PBKDF2_ITERATIONS, dklen=_DKLEN,
+        )
+        return False, "invalid"
+    if not row["active"]:
+        return False, "disabled"
+    if not verify_password(password, dict(row)):
+        return False, "invalid"
+    conn = _connect()
+    try:
+        conn.execute("UPDATE users SET last_login=? WHERE email=?", (_now_hk(), email))
+    finally:
+        conn.close()
+    return True, "ok"
+
+
+def get_account(email: str) -> Optional[Dict[str, Any]]:
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def make_token(email: str, ttl: int = _TOKEN_TTL) -> str:
+    rec = get_account(email) or {}
+    payload = {
+        "u": email,
+        "exp": int(time.time()) + ttl,
+        "n": secrets.token_hex(8),
+        "v": str(rec.get("password_hash", ""))[:16],
+    }
+    body = _b64u_encode(json.dumps(payload, separators=(",", ":")).encode())
+    sig = hmac.new(server_secret(), body.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{body}.{sig}"
+
+
+def verify_token(token: str) -> Optional[str]:
+    if not token or "." not in token:
+        return None
+    body, sig = token.rsplit(".", 1)
+    expected = hmac.new(server_secret(), body.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        payload = json.loads(_b64u_decode(body).decode("utf-8"))
+        email = str(payload["u"])
+        exp = int(payload["exp"])
+        prefix = str(payload.get("v", ""))
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        return None
+    if exp < int(time.time()):
+        return None
+    rec = get_account(email)
+    if not rec or not rec["active"]:
+        return None
+    if prefix != str(rec.get("password_hash", ""))[:16]:
+        return None
+    return email
+
+
+# --------------------------------------------------------------------------
+# Actor identity and quota
+# --------------------------------------------------------------------------
+def actor_key(email: Optional[str], guest_id: Optional[str]) -> str:
+    """Logged-in users are keyed by email; visitors by a stable guest id."""
+    if email:
+        return email.strip().lower()
+    gid = (guest_id or "unknown").strip()
+    return f"guest:{gid}"
+
+
+def _free_used(conn: sqlite3.Connection, actor: str) -> int:
+    if not actor.startswith("guest:"):
+        row = conn.execute("SELECT free_used FROM users WHERE email=?", (actor,)).fetchone()
+        return int(row["free_used"]) if row else 0
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM usage_events WHERE actor=? AND charged=1", (actor,)
+    ).fetchone()
+    return int(row["n"])
+
+
+def _is_pro(conn: sqlite3.Connection, actor: str) -> bool:
+    if actor.startswith("guest:"):
+        return False
+    row = conn.execute(
+        "SELECT subscription_tier FROM users WHERE email=?", (actor,)
+    ).fetchone()
+    return bool(row and row["subscription_tier"] == "pro")
+
+
+def quota_status(actor: str) -> Dict[str, Any]:
+    """Current account state. Never exposes internal rules to the UI layer."""
+    conn = _connect()
+    try:
+        pro = _is_pro(conn, actor)
+        used = _free_used(conn, actor)
+    finally:
+        conn.close()
+    return {
+        "actor": actor,
+        "pro": pro,
+        "used": used,
+        "remaining": None if pro else max(0, FREE_QUOTA - used),
+        "unlimited": pro,
+    }
+
+
+def consume(actor: str, action_key: str, dedupe_key: str) -> Tuple[bool, str, Dict[str, Any]]:
+    """Charge one action atomically. Returns (allowed, reason, status).
+
+    ``dedupe_key`` must be stable across Streamlit reruns for the same user
+    action (e.g. a nonce stored in session_state). A repeated key is a no-op
+    that returns allowed=True, so retries never double-charge.
+    """
+    if action_key not in ACTION_KEYS:
+        return False, "bad_action", quota_status(actor)
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        prior = conn.execute(
+            "SELECT actor, charged FROM usage_events WHERE dedupe_key=?", (dedupe_key,)
+        ).fetchone()
+        if prior:
+            conn.execute("COMMIT")
+            if prior["actor"] != actor:
+                return False, "dedupe_conflict", quota_status(actor)
+            return True, "already_charged", quota_status(actor)
+
+        pro = _is_pro(conn, actor)
+        if not pro and _free_used(conn, actor) >= FREE_QUOTA:
+            conn.execute("ROLLBACK")
+            return False, "quota_exhausted", quota_status(actor)
+
+        conn.execute(
+            "INSERT INTO usage_events (actor,action_key,dedupe_key,charged,created_at)"
+            " VALUES (?,?,?,?,?)",
+            (actor, action_key, dedupe_key, 0 if pro else 1, _now_hk()),
+        )
+        if not pro and not actor.startswith("guest:"):
+            conn.execute("UPDATE users SET free_used=free_used+1 WHERE email=?", (actor,))
+        conn.execute("COMMIT")
+        return True, "charged", quota_status(actor)
+    except sqlite3.Error as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return False, f"db_error:{exc}", quota_status(actor)
+    finally:
+        conn.close()
+
+
+def refund(actor: str, dedupe_key: str) -> bool:
+    """Roll back a charge when the underlying action failed."""
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT actor, charged FROM usage_events WHERE dedupe_key=?", (dedupe_key,)
+        ).fetchone()
+        if not row or row["actor"] != actor:
+            conn.execute("ROLLBACK")
+            return False
+        conn.execute("DELETE FROM usage_events WHERE dedupe_key=?", (dedupe_key,))
+        if row["charged"] and not actor.startswith("guest:"):
+            conn.execute(
+                "UPDATE users SET free_used=MAX(0, free_used-1) WHERE email=?", (actor,)
+            )
+        conn.execute("COMMIT")
+        return True
+    except sqlite3.Error:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return False
+    finally:
+        conn.close()
+
+
+def merge_guest_usage(guest_id: str, email: str) -> int:
+    """Fold a visitor's charges into a freshly signed-in account (capped)."""
+    if not email:
+        return 0
+    actor_guest = actor_key(None, guest_id)
+    conn = _connect()
+    moved = 0
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        account = conn.execute("SELECT free_used FROM users WHERE email=?", (email,)).fetchone()
+        if not account:
+            conn.execute("ROLLBACK")
+            return 0
+        room = max(0, FREE_QUOTA - int(account["free_used"]))
+        rows = conn.execute(
+            "SELECT id FROM usage_events WHERE actor=? AND charged=1 ORDER BY id LIMIT ?",
+            (actor_guest, room),
+        ).fetchall()
+        for row in rows:
+            conn.execute("UPDATE usage_events SET actor=? WHERE id=?", (email, row["id"]))
+            moved += 1
+        if moved:
+            conn.execute("UPDATE users SET free_used=free_used+? WHERE email=?", (moved, email))
+        conn.execute("COMMIT")
+    except sqlite3.Error:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+    finally:
+        conn.close()
+    return moved
+
+
+# --------------------------------------------------------------------------
+# Subscription state (written by the webhook service)
+# --------------------------------------------------------------------------
+def set_pro(email: str, stripe_customer_id: str = "", price_id: str = "") -> bool:
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "UPDATE users SET subscription_tier='pro', stripe_customer_id=COALESCE(?, stripe_customer_id)"
+            " WHERE email=?",
+            (stripe_customer_id or None, email),
+        )
+        if conn.total_changes == 0:
+            conn.execute("ROLLBACK")
+            return False
+        conn.execute("COMMIT")
+        return True
+    except sqlite3.Error:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return False
+    finally:
+        conn.close()
+
+
+def set_free(email: str) -> bool:
+    conn = _connect()
+    try:
+        conn.execute("UPDATE users SET subscription_tier='free' WHERE email=?", (email,))
+        return True
+    finally:
+        conn.close()
+
+
+def account_by_customer(customer_id: str) -> Optional[str]:
+    if not customer_id:
+        return None
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT email FROM users WHERE stripe_customer_id=?", (customer_id,)
+        ).fetchone()
+        return str(row["email"]) if row else None
+    finally:
+        conn.close()
+
+
+def link_customer(email: str, customer_id: str) -> None:
+    conn = _connect()
+    try:
+        conn.execute(
+            "UPDATE users SET stripe_customer_id=? WHERE email=?", (customer_id, email)
+        )
+    finally:
+        conn.close()
+
+
+def upsert_subscription(
+    sub_id: str,
+    *,
+    email: str = "",
+    customer_id: str = "",
+    price_id: str = "",
+    status: str = "",
+    current_period_end: str = "",
+    metadata_app: str = "",
+) -> None:
+    conn = _connect()
+    try:
+        conn.execute(
+            "INSERT INTO subscriptions"
+            " (stripe_subscription_id,email,stripe_customer_id,price_id,status,"
+            "  current_period_end,metadata_app,updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(stripe_subscription_id) DO UPDATE SET"
+            " email=COALESCE(NULLIF(excluded.email,''), subscriptions.email),"
+            " stripe_customer_id=COALESCE(NULLIF(excluded.stripe_customer_id,''), subscriptions.stripe_customer_id),"
+            " price_id=COALESCE(NULLIF(excluded.price_id,''), subscriptions.price_id),"
+            " status=excluded.status,"
+            " current_period_end=excluded.current_period_end,"
+            " metadata_app=excluded.metadata_app,"
+            " updated_at=excluded.updated_at",
+            (sub_id, email, customer_id, price_id, status, current_period_end,
+             metadata_app, _now_hk()),
+        )
+    finally:
+        conn.close()
+
+
+def event_seen(event_id: str) -> bool:
+    conn = _connect()
+    try:
+        return conn.execute(
+            "SELECT 1 FROM processed_events WHERE event_id=?", (event_id,)
+        ).fetchone() is not None
+    finally:
+        conn.close()
+
+
+def mark_event_processed(event_id: str, event_type: str = "") -> bool:
+    """True when this event was not seen before (at-most-once delivery)."""
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO processed_events (event_id,event_type,processed_at)"
+            " VALUES (?,?,?)",
+            (event_id, event_type, _now_hk()),
+        )
+        return cur.rowcount > 0
+    finally:
+        conn.close()

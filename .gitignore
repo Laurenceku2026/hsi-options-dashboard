@@ -10,6 +10,10 @@ data/users.json
 data/users.json.tmp
 data/.auth_secret
 data/*.tmp
+# Billing database and local Stripe env (never commit keys or user data).
+data/*.sqlite3
+data/*.sqlite3-*
+*.env
 # Self-signed TLS material (generated on the server, not in Git).
 *.key
 *.crt
