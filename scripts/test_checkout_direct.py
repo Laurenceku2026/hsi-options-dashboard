@@ -120,6 +120,29 @@ def test_upgrade_dialog_goes_straight_to_checkout() -> None:
     print("  PASS plan dialog shows a single direct '前往付款' link, no second click")
 
 
+def test_checkout_cta_stays_in_same_tab() -> None:
+    """The CTA must not open a new tab, or the old tab stays on the dialog."""
+    _clear_cache()
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    at.session_state["acct_email"] = EMAIL
+    at.run()
+    upgrades = [
+        b for b in at.get("button")
+        if getattr(b, "key", None) == "acct_upgrade_btn"
+    ]
+    upgrades[0].click().run()
+    assert not [e for e in at.get("link_button")], (
+        "st.link_button opens target=_blank and leaves the old tab on the dialog"
+    )
+    blocks = [
+        str(getattr(m, "value", None) or getattr(m, "body", None) or "")
+        for m in at.get("markdown")
+    ]
+    assert any('target="_self"' in b and URL in b for b in blocks), blocks
+    assert any("前往付款" in b for b in blocks), blocks
+    print("  PASS Checkout CTA navigates in the same tab (no leftover old window)")
+
+
 def test_failed_session_shows_retry() -> None:
     FAKE.fail = True
     _clear_cache()
@@ -141,6 +164,7 @@ def test_failed_session_shows_retry() -> None:
 def main() -> None:
     test_prepared_url_is_cached()
     test_upgrade_dialog_goes_straight_to_checkout()
+    test_checkout_cta_stays_in_same_tab()
     test_failed_session_shows_retry()
     print("CHECKOUT DIRECT TESTS PASSED")
 

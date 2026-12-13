@@ -6,8 +6,10 @@ for only when the visitor chooses to upgrade. Internal rules are never shown.
 """
 from __future__ import annotations
 
+import html as html_lib
 import json
 import secrets
+import time
 from datetime import datetime
 from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
@@ -354,21 +356,24 @@ def _open_account_dialog() -> None:
 
 
 _CHECKOUT_CACHE = "acct_checkout_prepared"
+_CHECKOUT_TTL_SECONDS = 15 * 60
 
 
 def _expire_checkout_session() -> None:
-    """link_button on_click: that URL has been used, prepare a fresh one later."""
+    """Forget a delivered Checkout URL; a fresh one is prepared later."""
     st.session_state.pop(_CHECKOUT_CACHE, None)
 
 
 def _prepare_checkout_session(email: str, plan: str) -> Optional[str]:
-    """Return a ready Checkout URL, cached per (email, plan).
+    """Return a ready Checkout URL, cached per (email, plan, origin).
 
-    The URL has to exist *before* the CTA is rendered: ``st.link_button`` is a
-    plain anchor, so one click goes straight to Stripe. Previously the button
-    only created a Session and then showed a second "open checkout" link.
+    The URL has to exist *before* the CTA is rendered so one click goes
+    straight to Stripe. Previously the button only created a Session and then
+    showed a second "open checkout" link. A short TTL keeps reruns cheap while
+    ensuring a stale (already paid) Session is never reused.
     """
     origin = current_app_origin()
+    now = time.time()
     cached = st.session_state.get(_CHECKOUT_CACHE)
     if (
         isinstance(cached, dict)
@@ -376,6 +381,7 @@ def _prepare_checkout_session(email: str, plan: str) -> Optional[str]:
         and cached.get("plan") == plan
         and cached.get("origin") == origin
         and cached.get("url")
+        and now - float(cached.get("ts") or 0) < _CHECKOUT_TTL_SECONDS
     ):
         return str(cached["url"])
     code, payload = stripe_billing.create_checkout_session(
@@ -383,9 +389,32 @@ def _prepare_checkout_session(email: str, plan: str) -> Optional[str]:
     )
     url = str(payload.get("url") or "") if code == 200 else ""
     st.session_state[_CHECKOUT_CACHE] = {
-        "email": email, "plan": plan, "origin": origin, "url": url,
+        "email": email, "plan": plan, "origin": origin, "url": url, "ts": now,
     }
     return url or None
+
+
+def _render_checkout_cta(label: str, url: str) -> None:
+    """Render a same-tab Checkout anchor.
+
+    ``st.link_button`` always uses target="_blank", so Stripe returns to
+    success_url in a *new* tab while the original tab stays on the plan dialog
+    showing "前往付款". A plain anchor with target="_self" keeps one browser
+    tab for the whole flow: the return reloads this app and
+    :func:`handle_checkout_return` signs in and grants Pro immediately.
+    """
+    st.markdown(
+        '<a href="{url}" target="_self" rel="noopener" '
+        'style="display:block;box-sizing:border-box;width:100%;margin:0;'
+        'padding:0.5rem 0.75rem;border-radius:0.5rem;'
+        'background:var(--primary-color,#ff4b4b);color:#fff;'
+        'font-weight:600;text-align:center;text-decoration:none;'
+        'line-height:1.5;cursor:pointer;">{label}</a>'.format(
+            url=html_lib.escape(url, quote=True),
+            label=html_lib.escape(label),
+        ),
+        unsafe_allow_html=True,
+    )
 
 
 def _open_plan_dialog() -> None:
@@ -407,11 +436,7 @@ def _open_plan_dialog() -> None:
             return
         url = _prepare_checkout_session(current_email() or "", chosen)
         if url:
-            st.link_button(
-                t("acct_checkout_cta"), url, type="primary",
-                use_container_width=True, key="acct_checkout_link",
-                on_click=_expire_checkout_session,
-            )
+            _render_checkout_cta(t("acct_checkout_cta"), url)
             st.caption(t("acct_checkout_hint"))
         else:
             st.error(t("acct_error_generic"))
