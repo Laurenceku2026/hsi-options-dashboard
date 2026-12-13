@@ -80,13 +80,18 @@ def authenticate_admin(username: str, password: str) -> bool:
     expected_user = _admin_user()
     if not expected_user or not admin_configured():
         return False
+    # Copy-pasting credentials from chat/IM often adds leading or trailing
+    # whitespace. The configured digest is computed from the unpadded value,
+    # so trimming here only makes sign-in more forgiving.
+    username = (username or "").strip()
+    password = (password or "").strip()
     # Constant-ish work for unknown usernames.
-    if not hmac.compare_digest((username or "").strip(), expected_user):
+    if not hmac.compare_digest(username, expected_user):
         hashlib.pbkdf2_hmac(
-            "sha256", (password or "").encode("utf-8"), b"\x00" * 16, 260_000, dklen=32
+            "sha256", password.encode("utf-8"), b"\x00" * 16, 260_000, dklen=32
         )
         return False
-    return _password_matches(password or "")
+    return _password_matches(password)
 
 
 def make_admin_token(ttl: int = _ADMIN_TTL) -> str:
@@ -268,10 +273,11 @@ def _render_login_screen() -> None:
                 st.session_state[_SS_COOKIE_DONE] = False
                 st.session_state[_SS_FAILS] = 0
                 st.session_state.pop(_SS_LOCK, None)
-                try:
-                    st.query_params[_ADMIN_COOKIE] = token
-                except Exception:
-                    pass
+                # Keep the signed token in session_state only. Writing it into
+                # the URL makes the browser navigate; on some Streamlit builds
+                # that drops session state and bounces the admin back to login.
+                # The iframe cookie in _persist_admin_session is the sole
+                # cross-refresh handoff.
                 _set_stage("panel")
                 st.rerun()
             else:
