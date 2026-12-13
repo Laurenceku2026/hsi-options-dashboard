@@ -33,7 +33,14 @@ from hsi_dashboard.history_store import (
     save_today_snapshot,
     snapshot_path_display,
 )
-from hsi_dashboard.i18n import DEFAULT_LANG, board_label, palace_full, render_title_and_lang, t
+from hsi_dashboard.i18n import (
+    DEFAULT_LANG,
+    board_label,
+    palace_full,
+    render_title_and_lang,
+    sync_lang_from_widget,
+    t,
+)
 from hsi_dashboard.ui_typography import (
     apply_plotly_layout_defaults,
     inject_dashboard_typography,
@@ -69,7 +76,11 @@ _DASHBOARD_CTX_KEY = "dashboard_ctx"
 _AI_STALE_R_KEY = "ai_stale_due_r"
 _BUY_RATIO_SLIDER_KEY = "buy_ratio_slider"
 
-st.set_page_config(page_title="恆指期權月度策略看板", layout="wide", page_icon="📊")
+# The selectbox's new value is already in session_state when the rerun starts;
+# apply it here so the very first element (title, sidebar, tab title) uses the
+# newly selected language instead of lagging one rerun behind.
+sync_lang_from_widget("main_lang_select")
+st.set_page_config(page_title=t("app_title"), layout="wide", page_icon="📊")
 
 
 def _ctx_signature(host: str, port: int, use_mock: bool) -> str:
@@ -529,6 +540,7 @@ def _on_export_click() -> None:
 
 
 def main():
+    sync_lang_from_widget("main_lang_select")
     inject_dashboard_typography()
     # Public dashboard: content needs no login. The sidebar account header only
     # reports identity / remaining uses and offers the upgrade entry.
