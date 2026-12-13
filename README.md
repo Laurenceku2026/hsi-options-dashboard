@@ -104,6 +104,16 @@ USE_MOCK_DATA = false
 所以「前往付款」本身就是一个链接按钮，点击后在新分页直接打开 Stripe 付款页，不再需要先创建 Session、再点「开启付款页」。
 付款完成后 Stripe 以 `success_url` 回到本站，`handle_checkout_return()` 自动登录并即时升为专业版；Session 建立失败时 dialog 显示「重试」。
 
+**付款后快速返回**（2026-12-13）：`success_url` / `cancel_url` 落在访客**当前访问的地址**——`account_ui.current_app_origin()` 读 Nginx 的
+`X-Forwarded-Proto` / `X-Forwarded-Host`（直连 8501 时读 `Host`），经 `stripe_billing.safe_return_base()` 白名单校验后才交给 Stripe，
+因此不会跳去另一个域名重新做 DNS/TLS 握手，原有会话 cookie 也仍在作用域内；不可信 Host 或 live 模式下的 http 地址一律回退到
+`https://hsi.techlife-suite.com`。返回页只做**一次** Stripe API（`expand[]=subscription`、10 秒超时），不 `st.rerun()`、不往网址写 token，
+所以整份 Streamlit 脚本只跑一轮就显示看板。Webhook 与 `sync_subscriptions.py` 仍作为兜底。
+
+注意：付款成功后 Stripe 自己托管的确认页（绿色按钮 / 自动跳转倒计时）由 Stripe 渲染，Checkout Session API 没有参数可跳过；
+点该页的绿色按钮即可立即返回。若将来要连这一步也省掉，需要改用 Stripe Payment Links 的 "Don't show confirmation page"
+或 Embedded Checkout（会失去按账号自动登录的能力，需另行设计）。
+
 | 路径 | 说明 |
 |------|------|
 | `hsi_dashboard/store.py` | ECS 本地 SQLite（users / usage_events / subscriptions / processed_events），PBKDF2 密码、HMAC 会话、幂等计数、事件去重 |
@@ -152,6 +162,7 @@ python3 -c "import hashlib; print(hashlib.sha256(b'YOUR_PASSWORD').hexdigest())"
 .venv/Scripts/python.exe scripts/test_lang_switch.py
 .venv/Scripts/python.exe scripts/test_checkout_return.py
 .venv/Scripts/python.exe scripts/test_checkout_direct.py
+.venv/Scripts/python.exe scripts/test_checkout_fast_return.py
 .venv/Scripts/python.exe scripts/test_admin_store.py
 .venv/Scripts/python.exe scripts/test_admin_ui.py
 ```

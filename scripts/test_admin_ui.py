@@ -199,13 +199,15 @@ def test_multiple_digests() -> None:
     saved_plain = os.environ.pop("HSI_ADMIN_PASSWORD", None)
     saved_digest = os.environ.pop("HSI_ADMIN_PASSWORD_SHA256", None)
     try:
-        d1 = hashlib.sha256(b"Ku_product$2026").hexdigest()
-        d2 = hashlib.sha256(b"Ku_product2026").hexdigest()
+        # Test-only credential: never copy the real admin password into the
+        # repository, even in a unit test.
+        d1 = hashlib.sha256(b"UnitTest$Admin2026").hexdigest()
+        d2 = hashlib.sha256(b"UnitTestAdmin2026").hexdigest()
         os.environ["HSI_ADMIN_PASSWORD_SHA256"] = d1 + "," + d2
         assert admin_ui.admin_configured() is True
-        assert admin_ui.authenticate_admin("Laurence_ku", "Ku_product$2026") is True
-        assert admin_ui.authenticate_admin("Laurence_ku", "Ku_product2026") is True
-        assert admin_ui.authenticate_admin("Laurence_ku", "Ku_product￥2026") is True
+        assert admin_ui.authenticate_admin("Laurence_ku", "UnitTest$Admin2026") is True
+        assert admin_ui.authenticate_admin("Laurence_ku", "UnitTestAdmin2026") is True
+        assert admin_ui.authenticate_admin("Laurence_ku", "UnitTest￥Admin2026") is True
         assert admin_ui.authenticate_admin("Laurence_ku", "nope") is False
         print("  PASS multiple digests + IME currency normalisation")
     finally:

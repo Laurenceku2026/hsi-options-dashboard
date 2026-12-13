@@ -43,7 +43,7 @@ class _FakeStripe:
         self.calls: list = []
         self.fail = False
 
-    def create(self, email: str, plan: str):
+    def create(self, email: str, plan: str, return_to: str = ""):
         self.calls.append((email, plan))
         if self.fail:
             return 500, {"error": {"message": "simulated Stripe outage"}}
