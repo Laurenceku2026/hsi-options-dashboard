@@ -849,10 +849,33 @@ def board_label(label_key: str) -> str:
     return t(label_key) if label_key in _MESSAGES.get(get_lang(), {}) else label_key
 
 
+def _lang_from_label(choice: Any) -> str:
+    keys = list(_LANG_LABELS.keys())
+    labels = list(_LANG_LABELS.values())
+    return keys[labels.index(choice)] if choice in labels else DEFAULT_LANG
+
+
+def sync_lang_from_widget(key: str = "lang_select") -> None:
+    """Apply a pending language choice BEFORE anything is rendered.
+
+    Streamlit writes the new selectbox value to session_state just before the
+    rerun, but ``lang`` is a plain session_state field that used to be updated
+    only inside ``render_lang_select`` — after the page title and the sidebar
+    account header had already been rendered with the OLD language. That made
+    a switch show Chinese when English was picked (and vice versa) until the
+    next interaction. Call this at the very top of the script and as the
+    selectbox's on_change callback so the switch takes effect immediately.
+    """
+    choice = st.session_state.get(key)
+    if choice in _LANG_LABELS.values():
+        st.session_state.lang = _lang_from_label(choice)
+
+
 def render_lang_select(key: str = "lang_select") -> None:
     """Language switch, reusable on the login page and the main header."""
     if "lang" not in st.session_state:
         st.session_state.lang = DEFAULT_LANG
+    sync_lang_from_widget(key)
     labels = list(_LANG_LABELS.values())
     keys = list(_LANG_LABELS.keys())
     idx = keys.index(st.session_state.lang) if st.session_state.lang in keys else 0
@@ -862,8 +885,10 @@ def render_lang_select(key: str = "lang_select") -> None:
         index=idx,
         key=key,
         label_visibility="collapsed",
+        on_change=sync_lang_from_widget,
+        args=(key,),
     )
-    st.session_state.lang = keys[labels.index(choice)]
+    st.session_state.lang = _lang_from_label(choice)
 
 
 def render_title_and_lang(with_gear: bool = False):

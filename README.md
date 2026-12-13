@@ -119,6 +119,7 @@ Webhook 事件至少订阅：`checkout.session.completed`、`invoice.paid`、`in
 .venv/Scripts/python.exe scripts/test_billing.py
 .venv/Scripts/python.exe scripts/test_webhook_service.py
 .venv/Scripts/python.exe scripts/test_app_ui.py
+.venv/Scripts/python.exe scripts/test_lang_switch.py
 ```
 
 ## 公開條款頁（Stripe Checkout 用）
