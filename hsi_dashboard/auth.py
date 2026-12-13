@@ -317,16 +317,23 @@ def authenticate(username: str, password: str) -> Tuple[bool, str]:
 # --------------------------------------------------------------------------
 # Streamlit layer: session restore, cookie, gate, login page, admin gear
 # --------------------------------------------------------------------------
-def _write_cookie(token: str, max_age: int = _TOKEN_TTL) -> None:
-    """Set the session cookie from a tiny same-origin iframe."""
+def _write_cookie(
+    token: str, max_age: int = _TOKEN_TTL, name: str = _COOKIE_NAME
+) -> None:
+    """Set a session cookie from a tiny same-origin iframe.
+
+    ``name`` lets a second, independent session (the admin console) reuse the
+    same handoff logic without sharing the ordinary user's cookie.
+    """
     try:
         from streamlit.components.v1 import html as components_html
 
         safe = json.dumps(token)
+        safe_name = json.dumps(name)
         js = (
             "<script>(function(){try{var p=window.parent;var s="
             "(p.location.protocol==='https:')?'; Secure':'';"
-            f"p.document.cookie='{_COOKIE_NAME}='+{safe}+'; path=/; max-age={max_age}; "
+            f"p.document.cookie={safe_name}+'='+{safe}+'; path=/; max-age={max_age}; "
             "SameSite=Lax'+s;}catch(e){}})();</script>"
         )
         components_html(js, height=0, width=0)
@@ -334,21 +341,21 @@ def _write_cookie(token: str, max_age: int = _TOKEN_TTL) -> None:
         pass
 
 
-def _clear_cookie() -> None:
-    _write_cookie("", max_age=0)
+def _clear_cookie(name: str = _COOKIE_NAME) -> None:
+    _write_cookie("", max_age=0, name=name)
 
 
-def _token_from_request() -> Optional[str]:
+def _token_from_request(name: str = _COOKIE_NAME) -> Optional[str]:
     import streamlit as st
 
     try:
-        tok = st.context.cookies.get(_COOKIE_NAME)
+        tok = st.context.cookies.get(name)
         if tok:
             return str(tok)
     except Exception:
         pass
     try:
-        return str(st.query_params.get(_COOKIE_NAME, "")) or None
+        return str(st.query_params.get(name, "")) or None
     except Exception:
         return None
 
