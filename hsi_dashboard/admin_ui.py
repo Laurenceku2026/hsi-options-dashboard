@@ -18,8 +18,11 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
+import sys
 import time
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -29,6 +32,52 @@ from hsi_dashboard import auth, store
 from hsi_dashboard.i18n import t
 
 DEFAULT_PASSWORD = "1234567"
+
+# Chinese IMEs frequently emit ￥ / ¥ / ＄ instead of the ASCII "$" the admin
+# actually intended, and chat clients wrap pasted secrets in backticks or add
+# zero-width characters. Normalising these makes sign-in forgiving without
+# ever storing or logging the plaintext password.
+_CURRENCY_TO_DOLLAR = {
+    "\u00a5": "$",  # ¥
+    "\uffe5": "$",  # ￥
+    "\uff04": "$",  # ＄
+    "\ufe69": "$",  # ﹩
+}
+_INVISIBLE = {
+    ord("\u200b"): None,  # zero-width space
+    ord("\u200c"): None,
+    ord("\u200d"): None,
+    ord("\u2060"): None,
+    ord("\ufeff"): None,  # BOM
+    ord("\u00ad"): None,  # soft hyphen
+    ord("\r"): None,
+    ord("\n"): None,
+    ord("\t"): None,
+}
+_WRAPPERS = "`\"'\u2018\u2019\u201c\u201d"
+
+
+def _normalize_credential(value: str) -> str:
+    """NFKC + IME/copy-paste cleanup. Returns a candidate, never the raw secret."""
+    s = unicodedata.normalize("NFKC", value or "")
+    s = "".join(_CURRENCY_TO_DOLLAR.get(ch, ch) for ch in s)
+    s = s.translate(_INVISIBLE)
+    s = s.strip()
+    while len(s) >= 2 and s[0] in _WRAPPERS and s[-1] in _WRAPPERS:
+        s = s[1:-1].strip()
+    return s
+
+
+def _credential_candidates(value: str) -> List[str]:
+    raw = (value or "").strip()
+    norm = _normalize_credential(value)
+    compact = "".join(norm.split())  # tolerate spaces accidentally pasted inside
+    out: List[str] = []
+    for candidate in (raw, norm, compact):
+        if candidate and candidate not in out:
+            out.append(candidate)
+    return out
+
 
 _ADMIN_COOKIE = "hsi_admin"
 _ADMIN_TTL = 2 * 60 * 60
@@ -60,38 +109,96 @@ def _admin_user() -> str:
     return _secret("HSI_ADMIN_USER")
 
 
+def _configured_digests() -> List[str]:
+    """One or more SHA-256 digests (comma/whitespace separated)."""
+    raw = _secret("HSI_ADMIN_PASSWORD_SHA256")
+    if not raw:
+        return []
+    return [part.strip().lower() for part in re.split(r"[,;\s]+", raw) if part.strip()]
+
+
 def _password_matches(given: str) -> bool:
-    """Compare against a SHA-256 digest when configured, else the plaintext."""
-    digest = _secret("HSI_ADMIN_PASSWORD_SHA256").lower()
-    if digest:
-        got = hashlib.sha256((given or "").encode("utf-8")).hexdigest()
-        return bool(digest) and hmac.compare_digest(got, digest)
+    """Compare against digest(s) when configured, else the plaintext secret."""
+    digests = _configured_digests()
+    candidates = _credential_candidates(given)
+    if digests:
+        for candidate in candidates:
+            got = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
+            for digest in digests:
+                if hmac.compare_digest(got, digest):
+                    return True
+        return False
     plain = _secret("HSI_ADMIN_PASSWORD")
-    return bool(plain) and hmac.compare_digest(given or "", plain)
+    if not plain:
+        return False
+    plain_norm = _normalize_credential(plain)
+    # compare_digest only accepts ASCII *str*; encode to bytes so full-width
+    # IME characters never raise TypeError.
+    plain_b = plain.encode("utf-8")
+    plain_norm_b = plain_norm.encode("utf-8")
+    for candidate in candidates:
+        candidate_b = candidate.encode("utf-8")
+        if hmac.compare_digest(candidate_b, plain_b) or hmac.compare_digest(
+            candidate_b, plain_norm_b
+        ):
+            return True
+    return False
 
 
 def admin_configured() -> bool:
     return bool(_admin_user()) and bool(
-        _secret("HSI_ADMIN_PASSWORD_SHA256") or _secret("HSI_ADMIN_PASSWORD")
+        _configured_digests() or _secret("HSI_ADMIN_PASSWORD")
     )
+
+
+def _log_auth_failure(username: str, password: str, *, user_ok: bool) -> None:
+    """Write a *redacted* diagnostic to journald. No plaintext password ever."""
+    try:
+        raw = (password or "").strip()
+        norm = _normalize_credential(password)
+        short = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:12]
+        print(
+            "[hsi-admin-auth] FAIL user_ok=%s user_len=%d user_repr=%r "
+            "pw_len=%d pw_norm_len=%d pw_sha12=%s pw_norm_sha12=%s "
+            "normalized=%s candidates=%d"
+            % (
+                user_ok,
+                len(username or ""),
+                (username or "")[:40],
+                len(raw),
+                len(norm),
+                short(raw),
+                short(norm),
+                raw != norm,
+                len(_credential_candidates(password)),
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
+    except Exception:
+        pass
 
 
 def authenticate_admin(username: str, password: str) -> bool:
     expected_user = _admin_user()
     if not expected_user or not admin_configured():
         return False
-    # Copy-pasting credentials from chat/IM often adds leading or trailing
-    # whitespace. The configured digest is computed from the unpadded value,
-    # so trimming here only makes sign-in more forgiving.
-    username = (username or "").strip()
-    password = (password or "").strip()
-    # Constant-ish work for unknown usernames.
-    if not hmac.compare_digest(username, expected_user):
+    expected_norm = _normalize_credential(expected_user).casefold()
+    user_ok = any(
+        candidate.casefold() == expected_norm
+        for candidate in _credential_candidates(username)
+    )
+    if not user_ok:
+        # Constant-ish work for unknown usernames.
         hashlib.pbkdf2_hmac(
-            "sha256", password.encode("utf-8"), b"\x00" * 16, 260_000, dklen=32
+            "sha256", (password or "").encode("utf-8"), b"\x00" * 16, 260_000, dklen=32
         )
+        _log_auth_failure(username, password, user_ok=False)
         return False
-    return _password_matches(password)
+    ok = _password_matches(password)
+    if not ok:
+        _log_auth_failure(username, password, user_ok=True)
+    return ok
 
 
 def make_admin_token(ttl: int = _ADMIN_TTL) -> str:
@@ -126,7 +233,9 @@ def _verify_admin_token(token: str) -> Optional[str]:
         return None
     if role != "admin" or exp < int(time.time()):
         return None
-    if not hmac.compare_digest(user, _admin_user()):
+    if not hmac.compare_digest(
+        user.encode("utf-8"), _admin_user().encode("utf-8")
+    ):
         return None
     return user
 
@@ -251,6 +360,10 @@ def _render_login_screen() -> None:
             t("adm_password"), type="password", key="hsi_adm_pw",
             autocomplete="current-password",
         )
+        # During a button-triggered rerun Streamlit can briefly hand back an
+        # empty string even though the widget still holds the typed value.
+        username = username or str(st.session_state.get("hsi_adm_user") or "")
+        password = password or str(st.session_state.get("hsi_adm_pw") or "")
         err = st.empty()
         col_login, col_back = st.columns([1, 1])
         with col_login:
