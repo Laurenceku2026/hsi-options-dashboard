@@ -39,9 +39,13 @@ fi
 [[ "$WHSEC" == whsec_* ]] || {
   echo "ERROR: STRIPE_WEBHOOK_SECRET missing or malformed" >&2; exit 2; }
 
-if [[ "$MODE" == "live" && ( -z "$BASE" || "$BASE" == https://hsi.techlife-suite.com* ) ]]; then
-  echo "WARNING: live mode needs an https HSI_PUBLIC_BASE_URL that is publicly reachable." >&2
-  echo "         hsi.techlife-suite.com is currently blocked by Aliyun SNI filtering." >&2
+if [[ "$MODE" == "live" && -z "$BASE" ]]; then
+  echo "WARNING: live mode should set HSI_PUBLIC_BASE_URL to a publicly reachable https URL." >&2
+  echo "         Falling back to the value already present in $ENV_FILE." >&2
+fi
+if [[ "$MODE" == "live" && -n "$BASE" && "$BASE" != https://* ]]; then
+  echo "ERROR: HSI_PUBLIC_BASE_URL must be https in live mode (Stripe requires an https success_url)." >&2
+  exit 2
 fi
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
