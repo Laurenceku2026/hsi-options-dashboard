@@ -198,7 +198,10 @@ def handle_checkout_return() -> None:
     except Exception:
         pass
     dedupe = "checkout_return:" + sid
-    if not sid or store.event_seen(dedupe):
+    if not sid:
+        return
+    store.init_db()
+    if store.event_seen(dedupe):
         return
     code, sess = stripe_billing.retrieve_checkout_session(sid)
     if code != 200 or not isinstance(sess, dict):
