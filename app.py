@@ -541,6 +541,7 @@ def _on_export_click() -> None:
 
 def main():
     sync_lang_from_widget("main_lang_select")
+    account_ui.handle_checkout_return()
     inject_dashboard_typography()
     # Public dashboard: content needs no login. The sidebar account header only
     # reports identity / remaining uses and offers the upgrade entry.

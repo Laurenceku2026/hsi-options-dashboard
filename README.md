@@ -108,6 +108,7 @@ USE_MOCK_DATA = false
 | `stripe_webhook_service.py` | 4242 端口独立 webhook 服务（Nginx 已转发 `/stripe/webhook`） |
 | `scripts/hsi-stripe-webhook.service` | systemd unit |
 | `scripts/stripe.env.example` | 环境变量模板（不含真实密钥） |
+| `scripts/sync_subscriptions.py` | 从 Stripe 直接对账订阅状态的兜底脚本（仅处理 `metadata.app=hsi`），webhook 未送达时可在 ECS 手动运行 |
 
 密钥只放 ECS 的 `/etc/hsi-dashboard/stripe.env`（600），不进 Git；切换环境只需改 `STRIPE_MODE`。
 Webhook 事件至少订阅：`checkout.session.completed`、`invoice.paid`、`invoice.payment_failed`、
@@ -120,6 +121,7 @@ Webhook 事件至少订阅：`checkout.session.completed`、`invoice.paid`、`in
 .venv/Scripts/python.exe scripts/test_webhook_service.py
 .venv/Scripts/python.exe scripts/test_app_ui.py
 .venv/Scripts/python.exe scripts/test_lang_switch.py
+.venv/Scripts/python.exe scripts/test_checkout_return.py
 ```
 
 ## 公開條款頁（Stripe Checkout 用）
