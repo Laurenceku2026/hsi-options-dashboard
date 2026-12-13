@@ -454,7 +454,9 @@ def _open_portal_dialog() -> None:
         if not customer_id:
             st.info(t("acct_error_generic"))
             return
-        code, payload = stripe_billing.create_portal_session(customer_id)
+        code, payload = stripe_billing.create_portal_session(
+            customer_id, return_to=current_app_origin()
+        )
         url = payload.get("url") if code == 200 else None
         if url:
             st.link_button(t("acct_portal_open"), url, use_container_width=True)

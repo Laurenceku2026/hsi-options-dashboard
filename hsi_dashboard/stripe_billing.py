@@ -82,6 +82,14 @@ def safe_return_base(return_to: str) -> str:
     if host not in allowed or not host:
         return ""
     if parsed.scheme == "http" and billing.stripe_mode() == "live":
+        # Live Stripe requires https, but falling back to the configured domain
+        # is not safe for visitors whose DNS cannot resolve it (e.g. a mobile
+        # hotspot). The ECS 443 listener serves the same app on the same IP with
+        # no DNS dependency, so upgrade scheme/port but keep the IP as host.
+        # Cookies are shared across schemes/ports on one host, so the sign-in
+        # state survives the return.
+        if host == "115.29.227.169":
+            return "https://115.29.227.169"
         return ""
     origin = f"{parsed.scheme}://{host}"
     if port is not None:
@@ -118,13 +126,16 @@ def create_checkout_session(
     return _request("POST", "/v1/checkout/sessions", data)
 
 
-def create_portal_session(customer_id: str) -> Tuple[int, Dict[str, Any]]:
+def create_portal_session(
+    customer_id: str, return_to: str = ""
+) -> Tuple[int, Dict[str, Any]]:
     if not customer_id:
         return 0, {"error": {"message": "no stripe customer"}}
+    base = safe_return_base(return_to) or billing.public_base_url()
     return _request(
         "POST",
         "/v1/billing_portal/sessions",
-        [("customer", customer_id), ("return_url", billing.public_base_url() + "/")],
+        [("customer", customer_id), ("return_url", base + "/")],
     )
 
 

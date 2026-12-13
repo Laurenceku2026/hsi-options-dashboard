@@ -67,11 +67,20 @@ def test_return_base_whitelist() -> None:
     original = billing.stripe_mode
     billing.stripe_mode = lambda: "live"
     try:
-        assert stripe_billing.safe_return_base("http://115.29.227.169:8501") == ""
+        assert stripe_billing.safe_return_base("http://115.29.227.169:8501") == (
+            "https://115.29.227.169"
+        )
+        assert stripe_billing.safe_return_base("http://115.29.227.169") == (
+            "https://115.29.227.169"
+        )
+        assert stripe_billing.safe_return_base("https://115.29.227.169") == (
+            "https://115.29.227.169"
+        )
+        assert stripe_billing.safe_return_base("http://127.0.0.1:8501") == ""
         assert stripe_billing.safe_return_base("https://hsi.techlife-suite.com") != ""
     finally:
         billing.stripe_mode = original
-    print("  PASS return origin whitelisted; live mode rejects http")
+    print("  PASS return origin whitelisted; live maps IP entry to reachable https")
 
 
 def test_success_url_lands_on_current_origin() -> None:
@@ -105,6 +114,48 @@ def test_success_url_lands_on_current_origin() -> None:
     finally:
         stripe_billing._request = original
     print("  PASS success_url/cancel_url use the visitor's origin, untrusted falls back")
+
+
+def test_live_ip_entry_uses_reachable_https_return() -> None:
+    captured: dict = {}
+    original = stripe_billing._request
+    original_mode = billing.stripe_mode
+
+    def fake(method, path, data=None, timeout=25):
+        captured.update(method=method, path=path, data=dict(data or []))
+        return 200, {"url": "https://checkout.stripe.com/c/pay/cs_x", "id": "cs_x"}
+
+    stripe_billing._request = fake
+    billing.stripe_mode = lambda: "live"
+    try:
+        stripe_billing.create_checkout_session(
+            EMAIL, "monthly", return_to="http://115.29.227.169:8501"
+        )
+        assert captured["data"]["success_url"] == (
+            "https://115.29.227.169/?upgrade=success"
+            "&session_id={CHECKOUT_SESSION_ID}"
+        ), captured["data"]["success_url"]
+        assert captured["data"]["cancel_url"] == (
+            "https://115.29.227.169/?upgrade=cancel"
+        )
+
+        stripe_billing.create_portal_session(
+            "cus_x", return_to="http://115.29.227.169:8501"
+        )
+        assert captured["data"]["return_url"] == "https://115.29.227.169/", (
+            captured["data"]["return_url"]
+        )
+
+        stripe_billing.create_checkout_session(
+            EMAIL, "monthly", return_to="https://hsi.techlife-suite.com"
+        )
+        assert captured["data"]["success_url"].startswith(
+            "https://hsi.techlife-suite.com/?upgrade=success"
+        ), "visitors on the formal domain must keep that domain"
+    finally:
+        stripe_billing._request = original
+        billing.stripe_mode = original_mode
+    print("  PASS live: IP entry returns to https IP; domain entry keeps domain")
 
 
 def test_retrieve_expands_subscription_in_one_call() -> None:
@@ -183,6 +234,7 @@ def main() -> None:
     test_origin_from_headers()
     test_return_base_whitelist()
     test_success_url_lands_on_current_origin()
+    test_live_ip_entry_uses_reachable_https_return()
     test_retrieve_expands_subscription_in_one_call()
     test_paid_return_needs_one_call_and_no_rerun()
     print("CHECKOUT FAST RETURN TESTS PASSED")
