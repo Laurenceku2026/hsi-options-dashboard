@@ -29,7 +29,7 @@ import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -90,6 +90,13 @@ CREATE TABLE IF NOT EXISTS processed_events (
     event_type   TEXT,
     processed_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS login_history (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    email     TEXT NOT NULL,
+    login_at  TEXT NOT NULL,
+    source    TEXT NOT NULL DEFAULT 'password'
+);
+CREATE INDEX IF NOT EXISTS idx_login_email ON login_history(email, id DESC);
 """
 
 
@@ -189,11 +196,13 @@ def _valid_email(email: str) -> bool:
     return all(ch.isalnum() or ch in "._+-@" for ch in email)
 
 
-def create_user(email: str, password: str) -> Tuple[bool, str]:
+def create_user(email: str, password: str, *, min_length: int = 8) -> Tuple[bool, str]:
+    """Create an account. Public sign-up keeps the 8-char minimum; the admin
+    console may pass ``min_length=6`` to allow its short preset password."""
     email = (email or "").strip().lower()
     if not _valid_email(email):
         return False, "bad_email"
-    if len(password or "") < 8:
+    if len(password or "") < max(1, int(min_length)):
         return False, "short_password"
     rec = hash_password(password)
     conn = _connect()
@@ -557,5 +566,212 @@ def mark_event_processed(event_id: str, event_type: str = "") -> bool:
             (event_id, event_type, _now_hk()),
         )
         return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+# --------------------------------------------------------------------------
+# Admin console: sign-in history and account management
+# --------------------------------------------------------------------------
+def record_login(email: str, source: str = "password") -> None:
+    """Append one successful sign-in and refresh the denormalised timestamp.
+
+    Called from the single sign-in funnel, so registration, password login
+    and the post-payment auto sign-in are all captured. Restoring an existing
+    session token is deliberately NOT recorded as a new login.
+    """
+    email = (email or "").strip().lower()
+    if not email:
+        return
+    now = _now_hk()
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "INSERT INTO login_history (email,login_at,source) VALUES (?,?,?)",
+            (email, now, str(source or "password")),
+        )
+        conn.execute("UPDATE users SET last_login=? WHERE email=?", (now, email))
+        conn.execute("COMMIT")
+    except sqlite3.Error:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+    finally:
+        conn.close()
+
+
+def recent_logins(email: str, limit: int = 5) -> List[str]:
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT login_at FROM login_history WHERE email=? ORDER BY id DESC LIMIT ?",
+            ((email or "").strip().lower(), max(1, int(limit))),
+        ).fetchall()
+        return [str(r["login_at"]) for r in rows]
+    finally:
+        conn.close()
+
+
+def list_accounts() -> List[Dict[str, Any]]:
+    """Admin table: one row per account, including the last five sign-ins."""
+    conn = _connect()
+    try:
+        rows = conn.execute("SELECT * FROM users ORDER BY created_at, email").fetchall()
+        out: List[Dict[str, Any]] = []
+        for row in rows:
+            rec = dict(row)
+            email = str(rec.get("email") or "")
+            used = int(rec.get("free_used") or 0)
+            pro = str(rec.get("subscription_tier") or "free") == "pro"
+            logins = conn.execute(
+                "SELECT login_at FROM login_history WHERE email=? ORDER BY id DESC LIMIT 5",
+                (email,),
+            ).fetchall()
+            total = conn.execute(
+                "SELECT COUNT(*) AS n FROM login_history WHERE email=?", (email,)
+            ).fetchone()
+            out.append(
+                {
+                    "email": email,
+                    "role": str(rec.get("role") or "viewer"),
+                    "active": bool(rec.get("active", 1)),
+                    "tier": "pro" if pro else "free",
+                    "stripe_customer_id": str(rec.get("stripe_customer_id") or ""),
+                    "created_at": str(rec.get("created_at") or ""),
+                    "last_login": str(rec.get("last_login") or ""),
+                    "used": used,
+                    "remaining": None if pro else max(0, FREE_QUOTA - used),
+                    "login_count": int(total["n"]) if total else 0,
+                    "recent_logins": [str(x["login_at"]) for x in logins],
+                }
+            )
+        return out
+    finally:
+        conn.close()
+
+
+def admin_create_user(email: str, password: str, tier: str = "free") -> Tuple[bool, str]:
+    """Admin-created account: short preset passwords are allowed (>= 6)."""
+    ok, reason = create_user(email, password, min_length=6)
+    if not ok:
+        return ok, reason
+    if tier == "pro":
+        set_pro((email or "").strip().lower())
+    return True, "created"
+
+
+def admin_set_password(
+    email: str, password: str, *, min_length: int = 6
+) -> Tuple[bool, str]:
+    """Rotate a password; existing session tokens become invalid automatically
+    because they embed a prefix of the old password hash."""
+    email = (email or "").strip().lower()
+    if len(password or "") < max(1, int(min_length)):
+        return False, "short_password"
+    rec = hash_password(password)
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute(
+            "UPDATE users SET password_salt=?,password_hash=?,iterations=? WHERE email=?",
+            (rec["salt"], rec["hash"], rec["iterations"], email),
+        )
+        if cur.rowcount == 0:
+            conn.execute("ROLLBACK")
+            return False, "no_user"
+        conn.execute("COMMIT")
+        return True, "changed"
+    except sqlite3.Error as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return False, f"db_error:{exc}"
+    finally:
+        conn.close()
+
+
+def admin_set_active(email: str, active: bool) -> bool:
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "UPDATE users SET active=? WHERE email=?",
+            (1 if active else 0, (email or "").strip().lower()),
+        )
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def admin_set_tier(email: str, tier: str) -> bool:
+    if tier not in ("free", "pro"):
+        return False
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "UPDATE users SET subscription_tier=? WHERE email=?",
+            (tier, (email or "").strip().lower()),
+        )
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def admin_reset_usage(email: str) -> bool:
+    email = (email or "").strip().lower()
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute("UPDATE users SET free_used=0 WHERE email=?", (email,))
+        if cur.rowcount == 0:
+            conn.execute("ROLLBACK")
+            return False
+        conn.execute("DELETE FROM usage_events WHERE actor=?", (email,))
+        conn.execute("COMMIT")
+        return True
+    except sqlite3.Error:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return False
+    finally:
+        conn.close()
+
+
+def admin_delete_user(email: str) -> Tuple[bool, str]:
+    """Remove a local account and its usage / login / subscription rows.
+
+    Stripe itself is untouched: cancelling a subscription is done in Stripe.
+    """
+    email = (email or "").strip().lower()
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT stripe_customer_id FROM users WHERE email=?", (email,)
+        ).fetchone()
+        if not row:
+            conn.execute("ROLLBACK")
+            return False, "no_user"
+        customer_id = str(row["stripe_customer_id"] or "")
+        conn.execute("DELETE FROM users WHERE email=?", (email,))
+        conn.execute("DELETE FROM usage_events WHERE actor=?", (email,))
+        conn.execute("DELETE FROM login_history WHERE email=?", (email,))
+        conn.execute("DELETE FROM subscriptions WHERE email=?", (email,))
+        if customer_id:
+            conn.execute(
+                "DELETE FROM subscriptions WHERE stripe_customer_id=?", (customer_id,)
+            )
+        conn.execute("COMMIT")
+        return True, "deleted"
+    except sqlite3.Error as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return False, f"db_error:{exc}"
     finally:
         conn.close()

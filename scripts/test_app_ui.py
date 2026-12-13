@@ -36,7 +36,9 @@ def test_public_dashboard_needs_no_login() -> None:
     assert len(at.get("download_button")) == 1
     labels = [str(b.label) for b in at.get("button")]
     assert not any("登入" in s or "Sign in" in s for s in labels), labels
-    assert not any("⚙️" in s for s in labels), "admin gear must be gone"
+    # The top-right admin gear is the only credential-gated entry; it does not
+    # gate the dashboard itself.
+    assert len([s for s in labels if "⚙️" in s]) == 1, labels
     # The sidebar keeps one disabled OpenD host field; no credential inputs.
     cred_labels = [
         str(ti.label)
@@ -47,7 +49,7 @@ def test_public_dashboard_needs_no_login() -> None:
         )
     ]
     assert not cred_labels, cred_labels
-    print("RESULT public dashboard: 3 tabs, no login portal, no admin gear")
+    print("RESULT public dashboard: 3 tabs, no login portal, 1 admin gear")
 
 
 def main() -> None:
@@ -117,7 +119,7 @@ def main() -> None:
     # Login portal is retired: no sign-in button and no admin gear anywhere.
     labels = [str(b.label) for b in at.get("button")]
     assert not any("登入" in s or "Sign in" in s for s in labels), labels
-    assert not any("⚙️" in s for s in labels), labels
+    assert len([s for s in labels if "⚙️" in s]) == 1, labels
     print("RESULT exceptions: 0")
     print("RESULT tabs:", len(at.tabs), "radio:", len(at.radio))
     print("RESULT plotly:", len(at.get("plotly_chart")), "dataframes:", len(at.dataframe))
@@ -128,7 +130,7 @@ def main() -> None:
     print("RESULT crosscheck columns:", list(cross_df.columns))
     print("RESULT r slider:", len(sliders), "disabled:", getattr(sliders[0], "disabled", None))
     print("RESULT download buttons:", len(at.get("download_button")))
-    print("RESULT login buttons: 0, admin gear: 0")
+    print("RESULT login buttons: 0, admin gear: 1")
     print("APP UI TESTS PASSED")
 
 

@@ -112,6 +112,9 @@ def bump(action_key: str) -> None:
 
 
 def _sign_in(email: str) -> None:
+    # Single funnel for password login, registration and paid-Checkout auto
+    # sign-in: record it once so the admin console can show the last 5 logins.
+    store.record_login(email)
     st.session_state[_SS_EMAIL] = email
     token = store.make_token(email)
     try:

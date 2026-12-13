@@ -66,7 +66,7 @@ from hsi_dashboard.turnover_flow import (
 from hsi_dashboard.tick_flow import tick_coverage_state, tick_source_summary
 from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
-from hsi_dashboard import account_ui
+from hsi_dashboard import account_ui, admin_ui
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
@@ -547,13 +547,18 @@ def main():
     # reports identity / remaining uses and offers the upgrade entry.
     account_ui.render_account_header()
     try:
+        # The admin console is reachable only through the top-right gear. When
+        # it owns the page, the public dashboard is skipped for that session.
+        if admin_ui.render_admin_screen():
+            return
         _main_body()
     finally:
         account_ui.render_account_footer()
 
 
 def _main_body():
-    render_title_and_lang()
+    gear_col = render_title_and_lang(with_gear=True)
+    admin_ui.render_admin_gear(gear_col)
     render_note(t("app_caption"))
 
     use_mock, save_snap, buy_ratio, host, port, r_state_slot = sidebar_controls()

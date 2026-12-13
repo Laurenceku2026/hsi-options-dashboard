@@ -46,16 +46,16 @@ USE_MOCK_DATA = false
 
 ## 访问方式（当前免登录）
 
-看板目前**公开访问，无需账号密码**：打开 `http://115.29.227.169:8501/` 即可看到全部图表、表格、Excel 下载与全局智能解读。未登录时不再显示登录门户，标题列最右侧也没有 ⚙️ 管理员齿轮，朋友可直接打开试用。
+看板目前**公开访问，无需账号密码**：打开 `http://115.29.227.169:8501/` 或 `https://hsi.techlife-suite.com/` 即可看到全部图表、表格与解读，朋友可直接打开试用，不受管理员功能影响。
 
-`hsi_dashboard/auth.py`（PBKDF2 用户库、HMAC 签名 token、管理员面板）仍保留在仓库中，但**未接入 `app.py`**。这样既能让朋友直接使用，也为日后「注册 / 免费 30 次 / Stripe 专业版」保留可复用基础；恢复门禁只需在 `main()` 重新调用 `ensure_authenticated()` 与 `render_admin_gear()`。
+标题列最右侧的 ⚙️ 齿轮对所有人可见，但只是**管理员入口**：点击后需输入独立的管理员账号密码，验证通过才进入用户管理页；普通访客点开只会看到登录框，返回即可继续用看板。管理员不是公开 `users` 表里的账号，不占免费次数，也不出现在被管理的用户列表中。详见「管理员控制台」。
 
+- `hsi_dashboard/auth.py` 提供 PBKDF2 用户库与 HMAC 签名 token；`hsi_dashboard/admin_ui.py` 提供独立的管理员会话（独立 cookie `hsi_admin`、2 小时过期、连续失败锁定）
+- `scripts/test_auth.py` 验证登录模块自身逻辑；`scripts/test_app_ui.py` 验证「免登录直达看板 + 齿轮可见」
+- `scripts/init_admin.py` 是早期本地脚本，与现在这套管理员体系无关，保留但未启用
 - ECS 磁盘上原有的 `data/users.json`、`.auth_secret` 不再被读取；两者已在 `.gitignore`，仓库为 public，切勿提交
-- `scripts/test_auth.py` 测的是该模块自身逻辑，仍可通过；`scripts/test_app_ui.py` 现在验证「免登录直达看板」
-- `scripts/init_admin.py` 保留但未启用；日常使用不需要它
 - 备份 `data/` 仍会一并备份 OI 快照
-- 若日后重新启用登录或收费，务必先在阿里云安全组放行 443 并改用可信 HTTPS，避免账号密码走 8501 明文 HTTP
-- Nginx + 自签 HTTPS 配置见 `scripts/ecs_setup_https.sh`（443 需在阿里云安全组放行）
+- 账号密码走 8501 明文 HTTP 有风险，正式使用请走 `https://hsi.techlife-suite.com/`（443 已在阿里云安全组放行）；Nginx 配置见 `scripts/ecs_setup_https.sh`
 
 ## 本地运行
 
@@ -105,7 +105,7 @@ USE_MOCK_DATA = false
 | `hsi_dashboard/store.py` | ECS 本地 SQLite（users / usage_events / subscriptions / processed_events），PBKDF2 密码、HMAC 会话、幂等计数、事件去重 |
 | `hsi_dashboard/account_ui.py` | 侧栏账户区、登录/注册、方案选择、计费守卫 |
 | `hsi_dashboard/billing.py` / `stripe_billing.py` | test/live 三支 Price 映射、Checkout / Portal REST 封装、Webhook 验签 |
-| `stripe_webhook_service.py` | 4242 端口独立 webhook 服务（Nginx 已转发 `/stripe/webhook`） |
+| `stripe_webhook_service.py` | 4242 端口独立 webhook 服务；公网入口 `https://hooks.techlife-suite.com/stripe/webhook` 经 Cloudflare Tunnel → `127.0.0.1:4242`（绕开大陆 ECS 对 TLS 1.2 + SNI 的拦截） |
 | `scripts/hsi-stripe-webhook.service` | systemd unit |
 | `scripts/stripe.env.example` | 环境变量模板（不含真实密钥） |
 | `scripts/sync_subscriptions.py` | 从 Stripe 直接对账订阅状态的兜底脚本（仅处理 `metadata.app=hsi`），webhook 未送达时可在 ECS 手动运行 |
@@ -113,6 +113,31 @@ USE_MOCK_DATA = false
 密钥只放 ECS 的 `/etc/hsi-dashboard/stripe.env`（600），不进 Git；切换环境只需改 `STRIPE_MODE`。
 Webhook 事件至少订阅：`checkout.session.completed`、`invoice.paid`、`invoice.payment_failed`、
 `customer.subscription.updated`、`customer.subscription.deleted`。
+
+Webhook 公网链路（2026-12-13 起）：Stripe → Cloudflare 边缘（TLS 1.2/1.3）→ Cloudflared Tunnel `hsi-webhook` → ECS `127.0.0.1:4242`。`hooks.techlife-suite.com` 为橙云 CNAME 指向隧道，ECS 上 `cloudflared` 以 systemd 服务常驻；Stripe endpoint 改域名不需要更换 `whsec_`。原因：阿里云大陆 ECS 对未备案域名的 `TLS 1.2 + SNI` 会直接 RST，而 Stripe webhook 只支持 TLS 1.2，故须借 Cloudflare 边缘终止 TLS 后走隧道回源。
+
+## 管理员控制台
+
+右上角 ⚙️ → 输入管理员账号密码 → 用户管理页。功能：
+
+- **用户列表**：邮箱、方案（免费 / 专业版）、状态（启用 / 停用）、已用次数、剩余次数、登录次数、注册时间、最后登录时间
+- **新增用户**：可自定义密码，输入框预设 `1234567`；可选免费 / 专业版
+- **单用户操作**：设为专业版 / 免费、启用 / 停用、重置用量计数、重置密码（预设 `1234567`）、删除（需勾选确认）
+- **最近登录**：展开可看该用户最后 5 次登录时间。`login_history` 表在每次成功登录时写入（普通登录、注册、Checkout 付款返回自动登录都计入）
+
+| 路径 | 说明 |
+|------|------|
+| `hsi_dashboard/admin_ui.py` | 管理员登录、会话、用户管理页 |
+| `hsi_dashboard/store.py` | `login_history` 表 + `list_accounts` / `admin_create_user` / `admin_delete_user` / `admin_set_password` / `admin_set_tier` / `admin_set_active` / `admin_reset_usage` |
+| `scripts/admin.env.example` | 环境变量模板（不含真实凭据） |
+
+**凭据不进 Git**：管理员账号与密码摘要只放 ECS 的 `/etc/hsi-dashboard/admin.env`（600），由 systemd drop-in `admin-env.conf` 以 `EnvironmentFile=` 注入 `hsi-streamlit`。优先用 `HSI_ADMIN_PASSWORD_SHA256`（本机算好 SHA-256 摘要再写入，env 文件里不存明文），也支持 `HSI_ADMIN_PASSWORD` 明文回退；本地开发可改用 `.streamlit/secrets.toml` 同名变量。变量未配置时齿轮只显示「管理员未配置」，不会留任何后门。生成摘要：
+
+```bash
+python3 -c "import hashlib; print(hashlib.sha256(b'YOUR_PASSWORD').hexdigest())"
+```
+
+管理员会话由 `store.server_secret()` 签发独立 HMAC cookie，与公开用户 `hsi_auth` 域分离；管理员用户名变更或服务端签名密钥轮换后旧会话立即失效，会话本身 2 小时过期。
 
 本地验证：
 
@@ -122,6 +147,8 @@ Webhook 事件至少订阅：`checkout.session.completed`、`invoice.paid`、`in
 .venv/Scripts/python.exe scripts/test_app_ui.py
 .venv/Scripts/python.exe scripts/test_lang_switch.py
 .venv/Scripts/python.exe scripts/test_checkout_return.py
+.venv/Scripts/python.exe scripts/test_admin_store.py
+.venv/Scripts/python.exe scripts/test_admin_ui.py
 ```
 
 ## 公開條款頁（Stripe Checkout 用）
@@ -152,6 +179,7 @@ sudo bash /opt/hsi-options-dashboard/scripts/ecs_setup_legal.sh
 | 路径 | 说明 |
 |------|------|
 | `app.py` | Streamlit 主界面 |
+| `hsi_dashboard/admin_ui.py` | 右上角 ⚙️ 管理员登录与用户管理页 |
 | `hsi_dashboard/data_fetcher.py` | 富途期权链 + 快照 |
 | `hsi_dashboard/algorithm.py` | OIC、墙、共振、流向标签 |
 | `hsi_dashboard/technical.py` | MACD / RSI / SMA89、开盘时段过滤 |
