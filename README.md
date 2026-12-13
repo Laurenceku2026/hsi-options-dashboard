@@ -55,7 +55,7 @@ USE_MOCK_DATA = false
 - `scripts/init_admin.py` 是早期本地脚本，与现在这套管理员体系无关，保留但未启用
 - ECS 磁盘上原有的 `data/users.json`、`.auth_secret` 不再被读取；两者已在 `.gitignore`，仓库为 public，切勿提交
 - 备份 `data/` 仍会一并备份 OI 快照
-- 账号密码走 8501 明文 HTTP 有风险，正式使用请走 `https://hsi.techlife-suite.com/`（443 已在阿里云安全组放行）；Nginx 配置见 `scripts/ecs_setup_https.sh`
+- 账号密码走 8501 明文 HTTP 有风险，正式使用请走 `https://hsi.techlife-suite.com/`。该域名是橙云 CNAME（DNS 里显示为 `Tunnel → hsi-webhook`），由 Cloudflare 边缘终止 TLS 后经现有 Cloudflared Tunnel 回源 ECS 的 `127.0.0.1:8080`（Nginx 纯 HTTP，同时反代 8501 与 `/legal/` 四页静态条款），因此绕开阿里云大陆 ECS 对未备案域名的 SNI 拦截，且有 Let's Encrypt 可信证书、不再弹证书警告。旧入口 `https://115.29.227.169/` 仍可用但为自签证书；Nginx 配置见 `scripts/ecs_setup_https.sh`
 
 ## 本地运行
 
