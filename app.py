@@ -66,7 +66,7 @@ from hsi_dashboard.turnover_flow import (
 from hsi_dashboard.tick_flow import tick_coverage_state, tick_source_summary
 from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
-from hsi_dashboard import account_ui, admin_ui
+from hsi_dashboard import account_ui, admin_ui, simulator_ui
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
@@ -701,9 +701,10 @@ def _main_body():
         st.caption(f"Excel export unavailable: {exc}")
 
     tab_labels = [f"{board_label(b.label)} ({b.strike_time[:10]})" for b in boards]
+    tab_labels.append(t("sim_tab"))
     tabs = st.tabs(tab_labels)
 
-    for tab, board, df, walls in zip(tabs, boards, processed, walls_list):
+    for tab, board, df, walls in zip(tabs[:-1], boards, processed, walls_list):
         bl = board_label(board.label)
         with tab:
             left, right = st.columns([2, 1])
@@ -734,6 +735,9 @@ def _main_body():
             detail = localize_flow_tags(walls_dataframe(df, spot))
             show = detail[detail["open_interest"] > 0].copy()
             st.dataframe(show, use_container_width=True, height=360)
+
+    with tabs[-1]:
+        simulator_ui.render_simulator_tab()
 
     st.markdown("---")
     st.subheader(t("tech_header"))

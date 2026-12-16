@@ -29,7 +29,7 @@ def test_public_dashboard_needs_no_login() -> None:
     """No login portal: a fresh visitor lands straight on the dashboard."""
     at = _app()
     assert not [e.value for e in at.exception], [e.value for e in at.exception]
-    assert len(at.tabs) == 3, "dashboard must render without signing in"
+    assert len(at.tabs) == 4, "dashboard must render without signing in"
     assert len(at.radio) == 1
     assert len(at.get("plotly_chart")) == 10
     assert len(at.dataframe) == 13
@@ -51,7 +51,7 @@ def test_public_dashboard_needs_no_login() -> None:
         )
     ]
     assert not cred_labels, cred_labels
-    print("RESULT public dashboard: 3 tabs, no login portal, 1 admin gear")
+    print("RESULT public dashboard: 4 tabs, no login portal, 1 admin gear")
 
 
 def main() -> None:
@@ -59,7 +59,7 @@ def main() -> None:
     at = _app()
     errors = [e.value for e in at.exception]
     assert not errors, errors
-    assert len(at.tabs) == 3, len(at.tabs)
+    assert len(at.tabs) == 4, len(at.tabs)
     assert len(at.radio) == 1
     assert len(at.get("plotly_chart")) == 10
     assert len(at.dataframe) == 13

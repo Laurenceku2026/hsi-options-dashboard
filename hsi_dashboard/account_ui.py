@@ -387,6 +387,11 @@ def _open_account_dialog() -> None:
     _dlg()
 
 
+def open_account_dialog() -> None:
+    """Public sign-in entry for member-only features (e.g. the simulator tab)."""
+    _open_account_dialog()
+
+
 _CHECKOUT_CACHE = "acct_checkout_prepared"
 _CHECKOUT_TTL_SECONDS = 15 * 60
 
