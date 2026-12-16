@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
-from hsi_dashboard import account_ui, flow_snapshot, paper_engine, sim_rules
+from hsi_dashboard import account_ui, flow_snapshot, paper_engine, sim_rules, simulator_ui
 from hsi_dashboard.i18n import t
 
 _SS_MSG = "paper_last_message"
@@ -101,14 +101,26 @@ def render_paper_tab() -> None:
         return
     names = [x["name"] for x in items]
     active = paper_engine.active_session(email)
+    # Share the selectbox key with the backtest page: the ruleset chosen there
+    # is inherited here, and a change here follows the user back as well.
+    if active and active["ruleset_name"] in names:
+        st.session_state["sim_active_name"] = active["ruleset_name"]
     chosen = st.selectbox(
-        t("paper_ruleset"), names, key="paper_ruleset_sel", disabled=bool(active),
+        t("paper_ruleset"), names, key="sim_active_name", disabled=bool(active),
     )
-    rules = next(x["rules"] for x in items if x["name"] == (active["ruleset_name"] if active else chosen))
+    active_name = active["ruleset_name"] if active else str(chosen)
+    base = next((x["rules"] for x in items if x["name"] == active_name), items[0]["rules"])
+
+    st.markdown(f"**{t('paper_rules_title')}**")
+    st.caption(t("paper_rules_hint"))
+    if active:
+        st.caption(t("paper_rules_locked", name=active_name))
+    # Same widget keys as the backtest editor, so unsaved edits carry over too.
+    rules = simulator_ui.render_rules_editor(email, active_name, base)
     _status(active or paper_engine.latest_session(email), rules)
 
     if active:
-        c1, c2 = st.columns([1, 1])
+        c1, c2, c3 = st.columns([1, 1, 2])
         with c1:
             if st.button(t("paper_stop"), key="paper_stop_btn"):
                 paper_engine.stop(email)
@@ -116,13 +128,18 @@ def render_paper_tab() -> None:
                 st.rerun()
         with c2:
             if st.button(t("paper_reset"), key="paper_reset_btn"):
-                paper_engine.reset(email, active["ruleset_name"], rules)
+                paper_engine.reset(email, active_name, rules)
                 st.session_state[_SS_MSG] = t("paper_reset_done")
+                st.rerun()
+        with c3:
+            if st.button(t("paper_apply"), key="paper_apply_btn"):
+                paper_engine.update_rules(email, rules, active_name)
+                st.session_state[_SS_MSG] = t("paper_applied")
                 st.rerun()
         sid = int(active["id"])
     else:
         if st.button(t("paper_start"), key="paper_start_btn", type="primary"):
-            paper_engine.start(email, chosen, rules)
+            paper_engine.start(email, active_name, rules)
             st.session_state[_SS_MSG] = t("paper_started")
             st.rerun()
         latest = paper_engine.latest_session(email)

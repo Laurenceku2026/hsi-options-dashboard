@@ -189,7 +189,8 @@ def _widget_rules(base: Dict[str, Any]) -> Dict[str, Any]:
     return sim_rules.normalize_rules(r)
 
 
-def _render_editor(email: str, active: Optional[str], base: Dict[str, Any]) -> Dict[str, Any]:
+def render_rules_editor(email: str, active: Optional[str], base: Dict[str, Any]) -> Dict[str, Any]:
+    """Public editor, reused by the live simulator so both pages share widget state."""
     st.markdown(f"**{t('sim_editor_title')}**")
     st.caption(t("sim_editor_hint"))
     rules = _widget_rules(base)
@@ -222,6 +223,8 @@ def _render_window(days: List[str]) -> tuple:
         with b:
             end = st.selectbox(t("sim_end"), days, index=len(days) - 1, key="sim_end_w")
     walk = st.checkbox(t("sim_walk"), key="sim_walk_cb")
+    if walk:
+        st.caption(t("sim_walk_hint"))
     windows = st.slider(t("sim_walk_windows"), 2, 6, 3, key="sim_walk_n") if walk else 0
     return start, end, windows
 
@@ -342,7 +345,7 @@ def render_backtest_tab() -> None:
     _render_data_status()
     active = _render_ruleset_bar(email)
     base = _current_rules(email)
-    rules = _render_editor(email, active, base)
+    rules = render_rules_editor(email, active, base)
     days = _trading_days()
     if not days:
         st.caption(t("sim_data_empty"))

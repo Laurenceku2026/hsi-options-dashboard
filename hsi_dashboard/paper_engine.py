@@ -117,6 +117,34 @@ def start(owner: str, name: str, rules: Dict[str, Any], conn=None) -> int:
             c.close()
 
 
+def update_rules(owner: str, rules: Dict[str, Any], name: Optional[str] = None,
+                 conn=None) -> bool:
+    """Replace the rules of a running session; effective on the next 5-min bar.
+
+    The session's cash, equity, open positions and history stay untouched, so
+    a user can tune parameters on the simulator page without wiping the run.
+    """
+    r = sim_rules.normalize_rules(rules)
+    own = conn is None
+    c = conn or connect()
+    try:
+        sess = active_session(owner, conn=c)
+        if not sess:
+            return False
+        new_name = (name or sess["ruleset_name"]).strip() or sess["ruleset_name"]
+        c.execute(
+            "UPDATE sim_paper_sessions SET payload=?, ruleset_name=? WHERE id=?",
+            (json.dumps(r, ensure_ascii=False, sort_keys=True), new_name, int(sess["id"])),
+        )
+        _event(c, int(sess["id"]), sess["last_ts"] or "", "rules",
+               f"rules updated ({new_name})", 0.0, float(sess["equity"]))
+        c.commit()
+        return True
+    finally:
+        if own:
+            c.close()
+
+
 def stop(owner: str, conn=None) -> None:
     own = conn is None
     c = conn or connect()

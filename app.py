@@ -77,6 +77,45 @@ _AI_STALE_R_KEY = "ai_stale_due_r"
 _BUY_RATIO_SLIDER_KEY = "buy_ratio_slider"
 _NAV_KEY = "top_nav"
 
+# The section buttons must all look clickable. Streamlit's default primary
+# button uses the theme's red primaryColor and secondary buttons are almost
+# invisible, so scope an explicit blue/white pair to the three nav columns
+# via marker spans placed inside each column (:has() works in modern browsers).
+_NAV_CSS = """
+<style>
+div[data-testid="stColumn"]:has(.hsi-nav-marker) div[data-testid="stButton"] button {
+  border: 2px solid #1f6feb !important;
+  background-color: #ffffff !important;
+  color: #12489b !important;
+  font-weight: 700 !important;
+  font-size: 1.05rem !important;
+  border-radius: 10px !important;
+  padding: 0.6rem 0.4rem !important;
+  min-height: 3.1rem !important;
+  box-shadow: 0 2px 7px rgba(31,111,235,0.18) !important;
+  transition: all 0.15s ease-in-out !important;
+}
+div[data-testid="stColumn"]:has(.hsi-nav-marker) div[data-testid="stButton"] button:hover {
+  background-color: #eaf2ff !important;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(31,111,235,0.30) !important;
+}
+div[data-testid="stColumn"]:has(.hsi-nav-active) div[data-testid="stButton"] button {
+  background-color: #1f6feb !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(31,111,235,0.45) !important;
+}
+div[data-testid="stColumn"]:has(.hsi-nav-active) div[data-testid="stButton"] button:hover {
+  background-color: #1a5fd0 !important;
+}
+</style>
+"""
+
+
+def _nav_marker(active: bool) -> str:
+    cls = "hsi-nav-marker hsi-nav-active" if active else "hsi-nav-marker"
+    return f'<span class="{cls}" style="display:none" aria-hidden="true"></span>'
+
 # The selectbox's new value is already in session_state when the rerun starts;
 # apply it here so the very first element (title, sidebar, tab title) uses the
 # newly selected language instead of lagging one rerun behind.
@@ -816,30 +855,32 @@ def _render_live_board():
 
 
 def _main_body():
-    """Two button-style sections; selection survives every widget rerun."""
+    """Three button-style sections; selection survives every widget rerun."""
     gear_col = render_title_and_lang(with_gear=True)
     admin_ui.render_admin_gear(gear_col)
     render_note(t("app_caption"))
     nav = st.session_state.get(_NAV_KEY, "live")
+    st.markdown(f"**{t('nav_title')}**")
+    st.markdown(_NAV_CSS, unsafe_allow_html=True)
     live_col, sim_col, paper_col = st.columns([1, 1, 1], gap="small")
     with live_col:
+        st.markdown(_nav_marker(nav == "live"), unsafe_allow_html=True)
         if st.button(
-            t("tab_live"), key="nav_live", use_container_width=True,
-            type="primary" if nav == "live" else "secondary",
+            t("tab_live"), key="nav_live", use_container_width=True, type="secondary",
         ):
             st.session_state[_NAV_KEY] = "live"
             st.rerun()
     with sim_col:
+        st.markdown(_nav_marker(nav == "sim"), unsafe_allow_html=True)
         if st.button(
-            t("tab_backtest"), key="nav_sim", use_container_width=True,
-            type="primary" if nav == "sim" else "secondary",
+            t("tab_backtest"), key="nav_sim", use_container_width=True, type="secondary",
         ):
             st.session_state[_NAV_KEY] = "sim"
             st.rerun()
     with paper_col:
+        st.markdown(_nav_marker(nav == "paper"), unsafe_allow_html=True)
         if st.button(
-            t("tab_paper"), key="nav_paper", use_container_width=True,
-            type="primary" if nav == "paper" else "secondary",
+            t("tab_paper"), key="nav_paper", use_container_width=True, type="secondary",
         ):
             st.session_state[_NAV_KEY] = "paper"
             st.rerun()
