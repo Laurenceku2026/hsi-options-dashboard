@@ -573,6 +573,53 @@ def show_fetch_status(data: DashboardData, use_mock: bool) -> None:
         st.sidebar.success(t("last_fetch_ok", time=data.fetched_at, endpoint=data.endpoint))
 
 
+def _render_shared_sidebar() -> Tuple[Tuple[bool, bool, float, str, int, Any], Dict[str, Any]]:
+    """Render the same sidebar on all three sections, not only the live board.
+
+    Returns the sidebar values (reused by the live board) and the twelve-palace
+    context used by the Excel export.  Data is read from the cached dashboard,
+    so switching sections never triggers an extra Futu fetch.
+    """
+    side = sidebar_controls()
+    use_mock, save_snap, buy_ratio, host, port, r_state_slot = side
+    prev_key = previous_trading_day_key()
+    prev_oi = oi_for_date(prev_key) if prev_key else None
+    ensure_dashboard(host, port, use_mock, prev_oi, force=False)
+    data: DashboardData = st.session_state[_DASHBOARD_KEY]
+    show_fetch_status(data, use_mock)
+
+    ziwei_ctx: Dict[str, Any] = {"rows": []}
+    if data.fetched_at and data.processed:
+        cov = tick_coverage_state(tick_source_summary(data.processed))
+        r_state_slot.caption(t(f"buy_ratio_state_{cov['state']}", **cov))
+        processed = [apply_flow_tags(df, buy_ratio) for df in data.processed]
+        flow_choice = st.session_state.get(_TURNOVER_VALUE_KEY)
+        flow_value_col = (
+            "volume" if flow_choice == t("turnover_value_volume") else "turnover"
+        )
+        has_doi = (
+            (processed[0]["delta_oi"].fillna(0) != 0).any()
+            if not processed[0].empty
+            else False
+        )
+        ziwei_ctx = build_ziwei_suggestions(
+            processed=processed,
+            walls_list=data.walls_list,
+            resonance_aligned=data.resonance.aligned,
+            kline=data.kline,
+            spot=data.spot,
+            value_col=flow_value_col,
+            buy_ratio=buy_ratio,
+            strike_step=_TURNOVER_STEP,
+            tick_summary=tick_source_summary(processed),
+            session_ok=hk_session_allows_signal(),
+            has_delta_oi=has_doi,
+        )
+        st.sidebar.markdown("---")
+        render_ziwei_section(ziwei_ctx)
+    return side, ziwei_ctx
+
+
 def _on_export_click() -> None:
     """Charge one use when the Excel file is actually downloaded."""
     if account_ui.charge("excel_export"):
@@ -596,8 +643,10 @@ def main():
         account_ui.render_account_footer()
 
 
-def _render_live_board():
-    use_mock, save_snap, buy_ratio, host, port, r_state_slot = sidebar_controls()
+def _render_live_board(
+    side: Tuple[bool, bool, float, str, int, Any], ziwei_ctx: Dict[str, Any]
+):
+    use_mock, save_snap, buy_ratio, host, port, r_state_slot = side
 
     prev_key = previous_trading_day_key()
     prev_oi = oi_for_date(prev_key) if prev_key else None
@@ -616,7 +665,6 @@ def _render_live_board():
         ensure_dashboard(host, port, use_mock, prev_oi, force=False)
 
     data: DashboardData = st.session_state[_DASHBOARD_KEY]
-    show_fetch_status(data, use_mock)
     # The sidebar renders before the refresh runs, so repaint the coverage
     # caption with the freshly loaded chains (no one-frame stale hint).
     if data.fetched_at and data.processed:
@@ -660,23 +708,8 @@ def _render_live_board():
     )
     flow_value_col = "volume" if flow_choice == t("turnover_value_volume") else "turnover"
 
-    # Data-driven twelve-palace suggestions (8 palaces; 4 stay manual).
-    ziwei_ctx = build_ziwei_suggestions(
-        processed=processed,
-        walls_list=walls_list,
-        resonance_aligned=resonance.aligned,
-        kline=kline,
-        spot=spot,
-        value_col=flow_value_col,
-        buy_ratio=buy_ratio,
-        strike_step=_TURNOVER_STEP,
-        tick_summary=tick_source_summary(processed),
-        session_ok=hk_session_allows_signal(),
-        has_delta_oi=has_doi,
-    )
-    st.sidebar.markdown("---")
-    render_ziwei_section(ziwei_ctx)
-
+    # Twelve-palace context is computed once in the shared sidebar so all
+    # three sections show the same suggestions.
     render_metrics(spot, walls_list, resonance)
     # ① A/B/X headline indicators, derived from the same chain data.
     abx_metrics.render(processed[0], buy_ratio, value_col=flow_value_col,
@@ -885,12 +918,15 @@ def _main_body():
             st.session_state[_NAV_KEY] = "paper"
             st.rerun()
     st.caption(t("nav_hint"))
+    # The sidebar is section-independent: theory, connection, r, fetch status
+    # and twelve-palace suggestions stay visible on backtest / simulator too.
+    side, ziwei_ctx = _render_shared_sidebar()
     if nav == "sim":
         simulator_ui.render_backtest_tab()
     elif nav == "paper":
         paper_ui.render_paper_tab()
     else:
-        _render_live_board()
+        _render_live_board(side, ziwei_ctx)
 
 
 if __name__ == "__main__":
