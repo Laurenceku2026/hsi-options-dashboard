@@ -59,7 +59,10 @@ def main() -> int:
 
     end = args.end or today_hkt()
     if args.daily:
-        days = [end]
+        # The final report can be published after 18:30.  Retry the last few
+        # days each run so a late report is not mistaken for a holiday.
+        end_date = datetime.strptime(end, "%Y%m%d").date()
+        days = [(end_date - timedelta(days=n)).strftime("%Y%m%d") for n in range(3, -1, -1)]
     else:
         days = list(date_range(args.start, end))
     print(f"db={hd.db_path()}  archive={hd.archive_dir()}", flush=True)
@@ -75,7 +78,7 @@ def main() -> int:
         conn.close()
         return 0
 
-    stats = {"ok": 0, "non-trading": 0, "error": 0}
+    stats = {"ok": 0, "non-trading": 0, "pending": 0, "error": 0}
     started = time.time()
 
     def fetch_one(day: str):
@@ -93,8 +96,14 @@ def main() -> int:
             return
         try:
             if kind == "non-trading":
-                hd.mark_non_trading(day)
-                stats["non-trading"] += 1
+                # A report for a very recent day may simply not be published
+                # yet; leave it out of the calendar so the next run retries.
+                if day >= (datetime.strptime(end, "%Y%m%d") - timedelta(days=3)).strftime("%Y%m%d"):
+                    stats["pending"] += 1
+                    print(f"  PENDING {day}: report not published yet", flush=True)
+                else:
+                    hd.mark_non_trading(day)
+                    stats["non-trading"] += 1
             else:
                 hd.ingest_day(day, raw=payload)
                 stats["ok"] += 1
@@ -106,7 +115,8 @@ def main() -> int:
         if i % 20 == 0 or i == len(todo):
             print(
                 f"  [{i}/{len(todo)}] {day}  ok={stats['ok']} "
-                f"non-trading={stats['non-trading']} error={stats['error']} "
+                f"non-trading={stats['non-trading']} pending={stats['pending']} "
+                f"error={stats['error']} "
                 f"elapsed={round(time.time()-started)}s",
                 flush=True,
             )
