@@ -1,4 +1,4 @@
-"""The simulator tab is the first member-only feature; guests see a sign-in gate."""
+"""The simulator section is member-only; guests see a sign-in gate."""
 from __future__ import annotations
 
 import os
@@ -15,8 +15,16 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 EMAIL = "member@example.com"
 
 
-def _app() -> AppTest:
-    return AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=90).run()
+def _click_nav(at: AppTest, key: str) -> None:
+    btn = next(b for b in at.get("button") if getattr(b, "key", "") == key)
+    btn.click().run()
+
+
+def _app(nav: str = "live") -> AppTest:
+    at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=90).run()
+    if nav == "sim":
+        _click_nav(at, "nav_sim")
+    return at
 
 
 def _text(at) -> str:
@@ -26,25 +34,31 @@ def _text(at) -> str:
     return "\n".join(parts)
 
 
+def _member_sim() -> AppTest:
+    at = _app("sim")
+    at.session_state["acct_email"] = EMAIL
+    at.run()
+    return at
+
+
 def test_guest_sees_gate() -> None:
-    at = _app()
+    at = _app("sim")
     assert not [e.value for e in at.exception], [e.value for e in at.exception]
-    labels = [str(x.label) for x in at.tabs]
-    assert len(labels) == 5, labels
-    assert labels[0] == "即時看板", labels
-    assert labels[-1] == "模擬盤與回測", labels
+    assert at.session_state.get("top_nav") == "sim"
+    nav = [str(b.label) for b in at.get("button")
+           if str(getattr(b, "key", "")).startswith("nav_")]
+    assert nav == ["即時看板", "模擬盤與回測"], nav
+    assert len(at.tabs) == 0, "simulator section replaces the board tabs"
     body = _text(at)
     assert "僅供註冊用戶使用" in body, body[:500]
     assert "已登入" not in body
     buttons = [str(b.label) for b in at.get("button")]
     assert any("登入 / 註冊" in s for s in buttons), buttons
-    print("  PASS guest: 2nd top-level tab is member-gated with a sign-in entry")
+    print("  PASS guest: simulator button leads to member gate with sign-in")
 
 
 def test_member_sees_workspace() -> None:
-    at = _app()
-    at.session_state["acct_email"] = EMAIL
-    at.run()
+    at = _member_sim()
     assert not [e.value for e in at.exception], [e.value for e in at.exception]
     body = _text(at)
     assert "僅供註冊用戶使用" not in body, body[:500]
@@ -54,10 +68,24 @@ def test_member_sees_workspace() -> None:
     print("  PASS member: coverage + backtest window visible, no gate")
 
 
+def test_window_preset_keeps_simulator_open() -> None:
+    """Regression: picking a 6-month range must not bounce back to the board."""
+    at = _member_sim()
+    radio = next(r for r in at.get("radio") if "近 6 個月" in list(r.options))
+    radio.set_value("近 6 個月").run()
+    assert not [e.value for e in at.exception], [e.value for e in at.exception]
+    assert at.session_state.get("top_nav") == "sim", at.session_state.get("top_nav")
+    body = _text(at)
+    assert "選擇回測時段" in body, body[:500]
+    assert "規則編輯器" in body, body[:500]
+    buttons = [str(b.label) for b in at.get("button")]
+    assert "執行回測" in buttons, buttons
+    assert "下載 Excel" not in buttons, "live board leaked back into view"
+    print("  PASS 6-month preset stays on the simulator section")
+
+
 def test_member_can_run_backtest() -> None:
-    at = _app()
-    at.session_state["acct_email"] = EMAIL
-    at.run()
+    at = _member_sim()
     body = _text(at)
     assert "規則編輯器" in body, body[:500]
     assert "執行回測" in [str(b.label) for b in at.get("button")]
@@ -89,6 +117,7 @@ def test_gate_helper() -> None:
 def main() -> None:
     test_guest_sees_gate()
     test_member_sees_workspace()
+    test_window_preset_keeps_simulator_open()
     test_member_can_run_backtest()
     test_gate_helper()
     print("SIMULATOR GATE TESTS PASSED")

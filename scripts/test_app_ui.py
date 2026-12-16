@@ -29,10 +29,10 @@ def test_public_dashboard_needs_no_login() -> None:
     """No login portal: a fresh visitor lands straight on the dashboard."""
     at = _app()
     assert not [e.value for e in at.exception], [e.value for e in at.exception]
-    assert len(at.tabs) == 5, "dashboard must render without signing in"
+    assert len(at.tabs) == 3, "dashboard must render without signing in"
     assert len(at.radio) == 1
-    # Two-level tab nesting collapses some nested elements in AppTest's tree;
-    # assert a healthy lower bound instead of an exact count.
+    # AppTest folds some nested elements inside board tabs; assert a
+    # healthy lower bound instead of an exact count.
     assert len(at.get("plotly_chart")) >= 7
     assert len(at.dataframe) >= 9
     assert len(at.get("download_button")) == 1
@@ -53,7 +53,7 @@ def test_public_dashboard_needs_no_login() -> None:
         )
     ]
     assert not cred_labels, cred_labels
-    print("RESULT public dashboard: 2 top-level tabs + 3 board tabs, no login portal, 1 admin gear")
+    print("RESULT public dashboard: 2 nav buttons + 3 board tabs, no login portal, 1 admin gear")
 
 
 def main() -> None:
@@ -61,10 +61,10 @@ def main() -> None:
     at = _app()
     errors = [e.value for e in at.exception]
     assert not errors, errors
-    assert len(at.tabs) == 5, len(at.tabs)
+    assert len(at.tabs) == 3, len(at.tabs)
     assert len(at.radio) == 1
-    # Two-level tab nesting collapses some nested elements in AppTest's tree;
-    # assert a healthy lower bound instead of an exact count.
+    # AppTest folds some nested elements inside board tabs; assert a
+    # healthy lower bound instead of an exact count.
     assert len(at.get("plotly_chart")) >= 7
     assert len(at.dataframe) >= 9
     assert len(at.get("download_button")) == 1
@@ -94,7 +94,7 @@ def main() -> None:
         i for i, s in enumerate(all_exp)
         if "宮位" in s or "Palace x data" in s
     ]
-    # AppTest folds one nested board tab out of the expander list; the live
+    # AppTest folds one board tab out of the expander list; the live
     # Streamlit proto still carries all three boards.
     assert len(heat_pos) >= 2, heat_pos
     assert len(cross_pos) == 1, cross_pos

@@ -61,11 +61,11 @@ def _no_exceptions(at: AppTest) -> None:
 def test_visitor_still_public_with_gear() -> None:
     at = _app().run()
     _no_exceptions(at)
-    assert len(at.tabs) == 5, "public dashboard must render without signing in"
+    assert len(at.tabs) == 3, "public dashboard must render without signing in"
     gear = [b for b in at.get("button") if "⚙️" in str(b.label)]
     assert len(gear) == 1, "exactly one top-right admin gear"
     assert at.session_state.get(_STAGE, "") in ("", None)
-    print("  PASS public board: 2 top-level tabs + 3 board tabs + 1 gear, no login gate")
+    print("  PASS public board: 2 nav buttons + 3 board tabs + 1 gear, no login gate")
 
 
 def test_gear_opens_admin_login() -> None:
@@ -131,7 +131,7 @@ def test_correct_password_opens_panel_and_manages_users() -> None:
     # Return to the public board; the admin session itself is kept.
     _click(at, "hsi_adm_panel_back")
     _no_exceptions(at)
-    assert len(at.tabs) == 5
+    assert len(at.tabs) == 3
     assert at.session_state.get(_STAGE, "") == ""
     print("  PASS back to board restores the public dashboard")
 
@@ -141,7 +141,7 @@ def test_correct_password_opens_panel_and_manages_users() -> None:
     _click(at, "hsi_adm_logout")
     _no_exceptions(at)
     assert "hsi_admin_user" not in at.session_state
-    assert len(at.tabs) == 5
+    assert len(at.tabs) == 3
     print("  PASS logout clears admin session and returns to board")
 
 

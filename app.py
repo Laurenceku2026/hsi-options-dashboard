@@ -75,6 +75,7 @@ _DASHBOARD_KEY = "dashboard_data"
 _DASHBOARD_CTX_KEY = "dashboard_ctx"
 _AI_STALE_R_KEY = "ai_stale_due_r"
 _BUY_RATIO_SLIDER_KEY = "buy_ratio_slider"
+_NAV_KEY = "top_nav"
 
 # The selectbox's new value is already in session_state when the rerun starts;
 # apply it here so the very first element (title, sidebar, tab title) uses the
@@ -812,15 +813,31 @@ def _render_live_board():
 
 
 def _main_body():
-    """Two top-level tabs: the live board and the member-only simulator."""
+    """Two button-style sections; selection survives every widget rerun."""
     gear_col = render_title_and_lang(with_gear=True)
     admin_ui.render_admin_gear(gear_col)
     render_note(t("app_caption"))
-    top = st.tabs([t("tab_live"), t("sim_tab")])
-    with top[0]:
-        _render_live_board()
-    with top[1]:
+    nav = st.session_state.get(_NAV_KEY, "live")
+    live_col, sim_col = st.columns([1, 1], gap="small")
+    with live_col:
+        if st.button(
+            t("tab_live"), key="nav_live", use_container_width=True,
+            type="primary" if nav == "live" else "secondary",
+        ):
+            st.session_state[_NAV_KEY] = "live"
+            st.rerun()
+    with sim_col:
+        if st.button(
+            t("sim_tab"), key="nav_sim", use_container_width=True,
+            type="primary" if nav == "sim" else "secondary",
+        ):
+            st.session_state[_NAV_KEY] = "sim"
+            st.rerun()
+    st.caption(t("nav_hint"))
+    if nav == "sim":
         simulator_ui.render_simulator_tab()
+    else:
+        _render_live_board()
 
 
 if __name__ == "__main__":
