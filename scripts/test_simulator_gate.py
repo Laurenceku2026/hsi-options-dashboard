@@ -53,6 +53,27 @@ def test_member_sees_workspace() -> None:
     print("  PASS member: coverage + backtest window visible, no gate")
 
 
+def test_member_can_run_backtest() -> None:
+    at = _app()
+    at.session_state["acct_email"] = EMAIL
+    at.run()
+    body = _text(at)
+    assert "規則編輯器" in body, body[:500]
+    assert "執行回測" in [str(b.label) for b in at.get("button")]
+    # A short window keeps the event replay fast inside AppTest.
+    for r in at.get("radio"):
+        if "近 3 個月" in list(r.options):
+            r.set_value("近 3 個月").run()
+            break
+    run_btn = next(b for b in at.get("button") if str(b.label) == "執行回測")
+    run_btn.click().run()
+    assert not [e.value for e in at.exception], [e.value for e in at.exception]
+    body = _text(at)
+    assert "回測結果" in body, body[-800:]
+    assert "假設與限制" in body
+    print("  PASS member: rule editor + event-replay backtest report render")
+
+
 def test_gate_helper() -> None:
     from hsi_dashboard import simulator_ui
     import streamlit as st
@@ -67,6 +88,7 @@ def test_gate_helper() -> None:
 def main() -> None:
     test_guest_sees_gate()
     test_member_sees_workspace()
+    test_member_can_run_backtest()
     test_gate_helper()
     print("SIMULATOR GATE TESTS PASSED")
 

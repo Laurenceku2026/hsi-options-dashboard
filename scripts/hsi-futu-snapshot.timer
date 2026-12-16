@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Futu close-of-day option chain snapshot (16:45 HKT)
+
+[Timer]
+OnCalendar=*-*-* 16:45:00
+Persistent=true
+RandomizedDelaySec=180
+Unit=hsi-futu-snapshot.service
+
+[Install]
+WantedBy=timers.target
