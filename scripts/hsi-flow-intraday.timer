@@ -1,0 +1,10 @@
+[Unit]
+Description=5-minute option chain snapshot during HK market hours
+
+[Timer]
+OnCalendar=*-*-* *:0/5:0
+Persistent=true
+Unit=hsi-flow-intraday.service
+
+[Install]
+WantedBy=timers.target

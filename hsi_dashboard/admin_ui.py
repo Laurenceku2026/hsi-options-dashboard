@@ -441,6 +441,7 @@ def _guests_table(guests: List[Dict[str, Any]]) -> pd.DataFrame:
                 t("adm_col_manual_refresh"): g["manual_refresh"],
                 t("adm_col_excel_export"): g["excel_export"],
                 t("adm_col_ai_insight"): g["ai_insight"],
+                t("adm_col_backtest"): g.get("backtest", 0),
                 t("adm_col_first_seen"): g["first_seen"],
                 t("adm_col_last_seen"): g["last_seen"],
             }

@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
-from hsi_dashboard import account_ui, futu_snapshot, hkex_daily, sim_engine, sim_rules
+from hsi_dashboard import account_ui, flow_snapshot, futu_snapshot, hkex_daily, sim_engine, sim_rules
 from hsi_dashboard.i18n import t
 
 _SS_RESULT = "sim_last_result"
@@ -294,9 +294,41 @@ def _render_data_status() -> None:
         st.caption(t("sim_futu_summary", days=fc["days"], rows=f"{fc['rows']:,}", quoted=f"{fc['quoted']:,}"))
     else:
         st.caption(t("sim_futu_empty"))
+    try:
+        fc2 = flow_snapshot.coverage()
+    except Exception:
+        fc2 = {"abx_days": 0, "abx_rows": 0, "abx_ticks": 0,
+               "bars": 0, "intraday_rows": 0, "first_ts": None, "last_ts": None}
+    st.markdown(f"**{t('sim_abx_title')}**")
+    if fc2["abx_days"]:
+        st.caption(t("sim_abx_summary", days=fc2["abx_days"],
+                     rows=f"{fc2['abx_rows']:,}", ticks=f"{fc2['abx_ticks']:,}"))
+    else:
+        st.caption(t("sim_abx_empty"))
+    st.markdown(f"**{t('sim_intraday_title')}**")
+    if fc2["bars"]:
+        st.caption(t("sim_intraday_summary", bars=fc2["bars"],
+                     rows=f"{fc2['intraday_rows']:,}",
+                     first=fc2["first_ts"], last=fc2["last_ts"]))
+    else:
+        st.caption(t("sim_intraday_empty"))
 
 
-def render_simulator_tab() -> None:
+def _render_quota() -> bool:
+    """Show the remaining credits and whether another run is allowed."""
+    q = account_ui.quota()
+    if q["unlimited"]:
+        st.caption(t("sim_quota_unlimited"))
+    else:
+        st.caption(t("sim_quota_left", n=q["remaining"]))
+        st.caption(t("sim_charge_note"))
+        if not account_ui.can_consume():
+            st.warning(t("sim_quota_disabled"))
+            return False
+    return True
+
+
+def render_backtest_tab() -> None:
     st.markdown(f"**{t('sim_title')}**")
     email = account_ui.current_email()
     if not email:
@@ -316,7 +348,9 @@ def render_simulator_tab() -> None:
         st.caption(t("sim_data_empty"))
         return
     start, end, windows = _render_window(days)
-    if st.button(t("sim_run"), key="sim_run_btn"):
+    allowed = _render_quota()
+    if st.button(t("sim_run"), key="sim_run_btn", disabled=not allowed) and account_ui.charge("backtest"):
+        succeeded = False
         with st.spinner(t("sim_running")):
             try:
                 result = sim_engine.run_backtest(rules, start, end)
@@ -325,9 +359,15 @@ def render_simulator_tab() -> None:
                 st.session_state[_SS_WALK] = (
                     _run_walk(rules, days, start, end, windows) if windows else []
                 )
+                succeeded = True
             except Exception as exc:  # noqa: BLE001
                 st.session_state[_SS_RESULT] = None
                 st.session_state[_SS_MSG] = t("sim_error", error=f"{type(exc).__name__}: {exc}")
+        # A failed run must not burn one of the free user's 30 credits.
+        if succeeded:
+            account_ui.bump("backtest")
+        else:
+            account_ui.refund("backtest")
     result = st.session_state.get(_SS_RESULT)
     if result is not None:
         _render_result(result)
@@ -336,3 +376,8 @@ def render_simulator_tab() -> None:
         st.markdown(f"**{t('sim_walk_title')}**")
         st.dataframe(pd.DataFrame(walk_rows), use_container_width=True)
     st.caption(t("sim_disclaimer"))
+
+
+# Backwards-compatible name used by older tests / imports.
+def render_simulator_tab() -> None:
+    render_backtest_tab()

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily A/B/X tick snapshot (16:50 HKT)
+
+[Timer]
+OnCalendar=*-*-* 16:50:00
+Persistent=true
+RandomizedDelaySec=180
+Unit=hsi-flow-abx.service
+
+[Install]
+WantedBy=timers.target

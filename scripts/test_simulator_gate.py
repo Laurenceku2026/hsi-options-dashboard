@@ -24,6 +24,8 @@ def _app(nav: str = "live") -> AppTest:
     at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=90).run()
     if nav == "sim":
         _click_nav(at, "nav_sim")
+    elif nav == "paper":
+        _click_nav(at, "nav_paper")
     return at
 
 
@@ -47,7 +49,7 @@ def test_guest_sees_gate() -> None:
     assert at.session_state.get("top_nav") == "sim"
     nav = [str(b.label) for b in at.get("button")
            if str(getattr(b, "key", "")).startswith("nav_")]
-    assert nav == ["即時看板", "模擬盤與回測"], nav
+    assert nav == ["即時看板", "回測", "即時模擬盤"], nav
     assert len(at.tabs) == 0, "simulator section replaces the board tabs"
     body = _text(at)
     assert "僅供註冊用戶使用" in body, body[:500]
@@ -103,6 +105,26 @@ def test_member_can_run_backtest() -> None:
     print("  PASS member: rule editor + event-replay backtest report render")
 
 
+def test_paper_section_is_separate_and_member_only() -> None:
+    at = _app("paper")
+    assert not [e.value for e in at.exception], [e.value for e in at.exception]
+    assert at.session_state.get("top_nav") == "paper"
+    body = _text(at)
+    assert "即時模擬盤" in body, body[:500]
+    assert "僅供註冊用戶使用" in body, body[:500]
+    assert "下載 Excel" not in [str(b.label) for b in at.get("button")]
+    assert "執行回測" not in [str(b.label) for b in at.get("button")]
+    print("  PASS guest: paper section is separate, member-gated, no board/backtest controls")
+
+
+def test_member_backtest_shows_quota() -> None:
+    at = _member_sim()
+    body = _text(at)
+    assert "剩餘可用次數" in body or "專業版" in body, body[-800:]
+    assert "執行回測將扣 1 次使用額度。" in body, body[-800:]
+    print("  PASS member: backtest charges a credit and shows remaining uses")
+
+
 def test_gate_helper() -> None:
     from hsi_dashboard import simulator_ui
     import streamlit as st
@@ -118,6 +140,8 @@ def main() -> None:
     test_guest_sees_gate()
     test_member_sees_workspace()
     test_window_preset_keeps_simulator_open()
+    test_paper_section_is_separate_and_member_only()
+    test_member_backtest_shows_quota()
     test_member_can_run_backtest()
     test_gate_helper()
     print("SIMULATOR GATE TESTS PASSED")

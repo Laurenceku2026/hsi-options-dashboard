@@ -66,7 +66,7 @@ from hsi_dashboard.turnover_flow import (
 from hsi_dashboard.tick_flow import tick_coverage_state, tick_source_summary
 from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
-from hsi_dashboard import account_ui, admin_ui, simulator_ui
+from hsi_dashboard import abx_metrics, account_ui, admin_ui, paper_ui, simulator_ui
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
@@ -639,6 +639,9 @@ def _render_live_board():
     render_ziwei_section(ziwei_ctx)
 
     render_metrics(spot, walls_list, resonance)
+    # ① A/B/X headline indicators, derived from the same chain data.
+    abx_metrics.render(processed[0], buy_ratio, value_col=flow_value_col,
+                       strike_step=_TURNOVER_STEP)
 
     if resonance.aligned:
         render_note(t("resonance_banner"))
@@ -818,7 +821,7 @@ def _main_body():
     admin_ui.render_admin_gear(gear_col)
     render_note(t("app_caption"))
     nav = st.session_state.get(_NAV_KEY, "live")
-    live_col, sim_col = st.columns([1, 1], gap="small")
+    live_col, sim_col, paper_col = st.columns([1, 1, 1], gap="small")
     with live_col:
         if st.button(
             t("tab_live"), key="nav_live", use_container_width=True,
@@ -828,14 +831,23 @@ def _main_body():
             st.rerun()
     with sim_col:
         if st.button(
-            t("sim_tab"), key="nav_sim", use_container_width=True,
+            t("tab_backtest"), key="nav_sim", use_container_width=True,
             type="primary" if nav == "sim" else "secondary",
         ):
             st.session_state[_NAV_KEY] = "sim"
             st.rerun()
+    with paper_col:
+        if st.button(
+            t("tab_paper"), key="nav_paper", use_container_width=True,
+            type="primary" if nav == "paper" else "secondary",
+        ):
+            st.session_state[_NAV_KEY] = "paper"
+            st.rerun()
     st.caption(t("nav_hint"))
     if nav == "sim":
-        simulator_ui.render_simulator_tab()
+        simulator_ui.render_backtest_tab()
+    elif nav == "paper":
+        paper_ui.render_paper_tab()
     else:
         _render_live_board()
 

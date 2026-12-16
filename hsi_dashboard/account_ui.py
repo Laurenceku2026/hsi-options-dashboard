@@ -161,6 +161,16 @@ def charge(action_key: str) -> bool:
     return ok
 
 
+def refund(action_key: str) -> bool:
+    """Roll back the charge for the current click when the action failed."""
+    nonce_key = f"quota_nonce::{action_key}"
+    nonce = st.session_state.get(nonce_key)
+    if not nonce:
+        return False
+    dedupe = f"{actor()}|{action_key}|{nonce}"
+    return store.refund(actor(), dedupe)
+
+
 def bump(action_key: str) -> None:
     """Allow the next click of the same action to be charged again."""
     st.session_state[f"quota_nonce::{action_key}"] = secrets.token_hex(8)

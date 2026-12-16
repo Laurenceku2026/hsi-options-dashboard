@@ -1,0 +1,10 @@
+[Unit]
+Description=Live simulator runner (every 5 minutes, 2 minutes past the bar)
+
+[Timer]
+OnCalendar=*-*-* *:2/5:0
+Persistent=true
+Unit=hsi-paper-runner.service
+
+[Install]
+WantedBy=timers.target

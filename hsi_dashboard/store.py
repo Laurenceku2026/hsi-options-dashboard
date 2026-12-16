@@ -47,8 +47,9 @@ _TOKEN_TTL = 12 * 60 * 60
 _COOKIE_NAME = "hsi_auth"
 _GUEST_COOKIE = "hsi_guest"
 
-# The three billable actions. Everything else on the dashboard stays public.
-ACTION_KEYS = ("manual_refresh", "excel_export", "ai_insight")
+# Billable actions. Everything else on the dashboard stays public; the
+# member-only backtest is charged like the live-board actions.
+ACTION_KEYS = ("manual_refresh", "excel_export", "ai_insight", "backtest")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -666,6 +667,7 @@ def list_guest_activity(limit: int = 500) -> List[Dict[str, Any]]:
             " SUM(CASE WHEN charged=1 AND action_key='manual_refresh' THEN 1 ELSE 0 END) AS manual_refresh,"
             " SUM(CASE WHEN charged=1 AND action_key='excel_export' THEN 1 ELSE 0 END) AS excel_export,"
             " SUM(CASE WHEN charged=1 AND action_key='ai_insight' THEN 1 ELSE 0 END) AS ai_insight,"
+            " SUM(CASE WHEN charged=1 AND action_key='backtest' THEN 1 ELSE 0 END) AS backtest,"
             " MIN(created_at) AS first_seen, MAX(created_at) AS last_seen,"
             " MAX(id) AS last_id"
             " FROM usage_events WHERE actor LIKE 'guest:%'"
@@ -685,6 +687,7 @@ def list_guest_activity(limit: int = 500) -> List[Dict[str, Any]]:
                 "manual_refresh": int(row["manual_refresh"] or 0),
                 "excel_export": int(row["excel_export"] or 0),
                 "ai_insight": int(row["ai_insight"] or 0),
+                "backtest": int(row["backtest"] or 0),
                 "first_seen": str(row["first_seen"] or ""),
                 "last_seen": str(row["last_seen"] or ""),
             }
