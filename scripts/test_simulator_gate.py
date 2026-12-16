@@ -49,7 +49,7 @@ def test_guest_sees_gate() -> None:
     assert at.session_state.get("top_nav") == "sim"
     nav = [str(b.label) for b in at.get("button")
            if str(getattr(b, "key", "")).startswith("nav_")]
-    assert nav == ["即時看板", "回測", "即時模擬盤"], nav
+    assert nav == ["即時看板", "回測", "實時模擬盤"], nav
     assert len(at.tabs) == 0, "simulator section replaces the board tabs"
     body = _text(at)
     assert "僅供註冊用戶使用" in body, body[:500]
@@ -110,7 +110,7 @@ def test_paper_section_is_separate_and_member_only() -> None:
     assert not [e.value for e in at.exception], [e.value for e in at.exception]
     assert at.session_state.get("top_nav") == "paper"
     body = _text(at)
-    assert "即時模擬盤" in body, body[:500]
+    assert "實時模擬盤" in body, body[:500]
     assert "僅供註冊用戶使用" in body, body[:500]
     assert "下載 Excel" not in [str(b.label) for b in at.get("button")]
     assert "執行回測" not in [str(b.label) for b in at.get("button")]

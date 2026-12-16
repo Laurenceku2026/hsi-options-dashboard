@@ -72,7 +72,7 @@ def test_nav_buttons_are_all_prominent() -> None:
     assert sum("hsi-nav-active" in s for s in markers) == 1, markers
     labels = [str(b.label) for b in at.get("button")
               if str(getattr(b, "key", "")).startswith("nav_")]
-    assert labels == ["即時看板", "回測", "即時模擬盤"], labels
+    assert labels == ["即時看板", "回測", "實時模擬盤"], labels
     assert "藍色實心" in _text(at)
     # No red primary button on the nav anymore (theme primaryColor is red).
     for b in at.get("button"):
@@ -93,7 +93,7 @@ def test_paper_inherits_backtest_ruleset() -> None:
     sel2 = next(s for s in at.get("selectbox") if getattr(s, "key", "") == "sim_active_name")
     assert sel2.value == "beta", sel2.value
     body = _text(at)
-    assert "即時模擬盤規則" in body and "沿用回測所選" in body[:4000], body[:1200]
+    assert "實時模擬盤規則" in body and "沿用回測所選" in body[:4000], body[:1200]
     assert "規則編輯器" in body, body[:1200]
     assert "執行回測" not in [str(b.label) for b in at.get("button")]
     print("  PASS paper: inherits the backtest ruleset and shows the editable rules")
@@ -114,13 +114,13 @@ def test_paper_is_pro_only() -> None:
     at = _member("paper", FREE_EMAIL)
     assert not [e.value for e in at.exception], [e.value for e in at.exception]
     body = _text(at)
-    assert "即時模擬盤為專業版功能" in body, body[:1200]
-    assert "規則編輯器" not in body and "即時模擬盤規則" not in body, body[:1200]
-    assert "啟用即時模擬盤" not in [str(b.label) for b in at.get("button")]
+    assert "實時模擬盤為專業版功能" in body, body[:1200]
+    assert "規則編輯器" not in body and "實時模擬盤規則" not in body, body[:1200]
+    assert "啟用實時模擬盤" not in [str(b.label) for b in at.get("button")]
     assert "升級到專業版" in [str(b.label) for b in at.get("button")]
     # Pro account on the same page sees the full workspace.
     at2 = _member("paper", EMAIL)
-    assert "即時模擬盤規則" in _text(at2), _text(at2)[:1200]
+    assert "實時模擬盤規則" in _text(at2), _text(at2)[:1200]
     print("  PASS paper: free accounts get the Pro gate, Pro accounts get the workspace")
 
 

@@ -12,8 +12,9 @@ observations into the market database:
 ``futu_intraday_snapshot`` - one row per contract per 5-minute bar, with real
                             bid/ask, last, IV, volume, OI and Greeks
 
-Intraday rows are kept for a rolling 12 months; daily A/B/X rows are kept
-indefinitely (they are tiny).  Capture never raises on OpenD failure: the log
+Intraday rows are kept for a rolling 6 months; daily A/B/X rows and the HKEX
+daily chain are capped at 3 years by ``data_retention``.  Capture never raises on
+OpenD failure: the log
 table records ``unavailable`` / ``empty`` so a timer run is always harmless.
 """
 from __future__ import annotations

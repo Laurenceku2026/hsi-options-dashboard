@@ -42,6 +42,11 @@ def main() -> int:
         print("intraday " + json.dumps(out["intraday"], ensure_ascii=False), flush=True)
     print("coverage " + json.dumps(flow_snapshot.coverage(), ensure_ascii=False), flush=True)
 
+    # The daily A/B/X run also enforces the 3-year cap on shared daily data.
+    if args.mode in ("abx", "both"):
+        from hsi_dashboard import data_retention
+        print("retention " + json.dumps(data_retention.apply(), ensure_ascii=False), flush=True)
+
     if not args.no_paper and out.get("intraday", {}).get("status") == "ok":
         from hsi_dashboard import paper_engine, store
         runs = paper_engine.tick_all(allowed=set(store.pro_owners()))

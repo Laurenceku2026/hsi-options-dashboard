@@ -6,7 +6,8 @@ Examples:
     python scripts/fetch_hkex_history.py --daily --dry-run
 
 The report is only available for a rolling ~14 month window, so backfill once
-and then keep ingesting daily; never prune the archive.
+and then keep ingesting daily.  ``data_retention`` caps the DB rows and these
+cached archives at 3 years (weekly / daily A-B-X run), so disk use stays bounded.
 """
 from __future__ import annotations
 
