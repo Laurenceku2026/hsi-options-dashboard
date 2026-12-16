@@ -14,6 +14,7 @@ import argparse
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -53,6 +54,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true", help="re-fetch days already ingested")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--workers", type=int, default=1, help="parallel HTTP fetches (DB writes stay serial)")
     args = ap.parse_args()
 
     end = args.end or today_hkt()
@@ -75,16 +77,32 @@ def main() -> int:
 
     stats = {"ok": 0, "non-trading": 0, "error": 0}
     started = time.time()
-    for i, day in enumerate(todo, 1):
+
+    def fetch_one(day: str):
         try:
-            status = hd.ingest_day(day)
-            if status == "non-trading":
+            body = hd.fetch_report(day)
+            return day, ("non-trading", None) if body is None else ("ok", body)
+        except Exception as exc:  # noqa: BLE001
+            return day, ("error", exc)
+
+    def handle(day: str, outcome) -> None:
+        kind, payload = outcome
+        if kind == "error":
+            stats["error"] += 1
+            print(f"  ERROR {day}: {payload}", flush=True)
+            return
+        try:
+            if kind == "non-trading":
+                hd.mark_non_trading(day)
                 stats["non-trading"] += 1
             else:
+                hd.ingest_day(day, raw=payload)
                 stats["ok"] += 1
         except Exception as exc:  # noqa: BLE001
             stats["error"] += 1
-            print(f"  ERROR {day}: {exc}", flush=True)
+            print(f"  ERROR {day} (ingest): {exc}", flush=True)
+
+    def progress(i: int, day: str) -> None:
         if i % 20 == 0 or i == len(todo):
             print(
                 f"  [{i}/{len(todo)}] {day}  ok={stats['ok']} "
@@ -92,8 +110,19 @@ def main() -> int:
                 f"elapsed={round(time.time()-started)}s",
                 flush=True,
             )
-        if args.delay and i < len(todo):
-            time.sleep(args.delay)
+
+    if args.workers > 1:
+        # HTTP in parallel; all parsing / SQLite writes stay on this thread.
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            for i, (day, outcome) in enumerate(pool.map(fetch_one, todo), 1):
+                handle(day, outcome)
+                progress(i, day)
+    else:
+        for i, day in enumerate(todo, 1):
+            handle(day, fetch_one(day)[1])
+            progress(i, day)
+            if args.delay and i < len(todo):
+                time.sleep(args.delay)
 
     conn.close()
     cov = hd.coverage()

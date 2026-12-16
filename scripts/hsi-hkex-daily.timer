@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily HKEX HSI options report ingestion (18:30 HKT)
+
+[Timer]
+OnCalendar=*-*-* 18:30:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=hsi-hkex-daily.service
+
+[Install]
+WantedBy=timers.target

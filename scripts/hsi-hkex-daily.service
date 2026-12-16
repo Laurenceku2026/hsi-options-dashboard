@@ -1,0 +1,11 @@
+[Unit]
+Description=Ingest HKEX HSI options daily market report
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hsi-options-dashboard
+Environment=HSI_MARKET_DB_PATH=/opt/hsi-options-dashboard/data/hsi_market.sqlite3
+Environment=HSI_HKEX_ARCHIVE=/opt/hsi-options-dashboard/data/hkex_archive
+ExecStart=/opt/hsi-options-dashboard/.venv/bin/python scripts/fetch_hkex_history.py --daily --delay 0
