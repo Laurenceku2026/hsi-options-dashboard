@@ -30,14 +30,15 @@ def test_guest_sees_gate() -> None:
     at = _app()
     assert not [e.value for e in at.exception], [e.value for e in at.exception]
     labels = [str(x.label) for x in at.tabs]
-    assert len(labels) == 4, labels
+    assert len(labels) == 5, labels
+    assert labels[0] == "即時看板", labels
     assert labels[-1] == "模擬盤與回測", labels
     body = _text(at)
     assert "僅供註冊用戶使用" in body, body[:500]
     assert "已登入" not in body
     buttons = [str(b.label) for b in at.get("button")]
     assert any("登入 / 註冊" in s for s in buttons), buttons
-    print("  PASS guest: 4th tab is member-gated with a sign-in entry")
+    print("  PASS guest: 2nd top-level tab is member-gated with a sign-in entry")
 
 
 def test_member_sees_workspace() -> None:

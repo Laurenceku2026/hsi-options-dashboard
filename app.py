@@ -556,11 +556,7 @@ def main():
         account_ui.render_account_footer()
 
 
-def _main_body():
-    gear_col = render_title_and_lang(with_gear=True)
-    admin_ui.render_admin_gear(gear_col)
-    render_note(t("app_caption"))
-
+def _render_live_board():
     use_mock, save_snap, buy_ratio, host, port, r_state_slot = sidebar_controls()
 
     prev_key = previous_trading_day_key()
@@ -701,7 +697,6 @@ def _main_body():
         st.caption(f"Excel export unavailable: {exc}")
 
     tab_labels = [f"{board_label(b.label)} ({b.strike_time[:10]})" for b in boards]
-    tab_labels.append(t("sim_tab"))
     tabs = st.tabs(tab_labels)
 
     for tab, board, df, walls in zip(tabs[:-1], boards, processed, walls_list):
@@ -735,9 +730,6 @@ def _main_body():
             detail = localize_flow_tags(walls_dataframe(df, spot))
             show = detail[detail["open_interest"] > 0].copy()
             st.dataframe(show, use_container_width=True, height=360)
-
-    with tabs[-1]:
-        simulator_ui.render_simulator_tab()
 
     st.markdown("---")
     st.subheader(t("tech_header"))
@@ -817,6 +809,18 @@ def _main_body():
         key = save_today_snapshot(all_codes)
         st.session_state.last_snap_nonce = data.fetched_at
         st.sidebar.success(t("snap_saved", day=key, path=snapshot_path_display()))
+
+
+def _main_body():
+    """Two top-level tabs: the live board and the member-only simulator."""
+    gear_col = render_title_and_lang(with_gear=True)
+    admin_ui.render_admin_gear(gear_col)
+    render_note(t("app_caption"))
+    top = st.tabs([t("tab_live"), t("sim_tab")])
+    with top[0]:
+        _render_live_board()
+    with top[1]:
+        simulator_ui.render_simulator_tab()
 
 
 if __name__ == "__main__":
