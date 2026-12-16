@@ -9,11 +9,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 
-from hsi_dashboard import paper_engine  # noqa: E402
+from hsi_dashboard import paper_engine, store  # noqa: E402
 
 
 def main() -> int:
-    runs = paper_engine.tick_all()
+    runs = paper_engine.tick_all(allowed=set(store.pro_owners()))
     print(json.dumps(runs, ensure_ascii=False), flush=True)
     return 0
 

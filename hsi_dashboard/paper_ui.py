@@ -86,6 +86,12 @@ def render_paper_tab() -> None:
             account_ui.open_account_dialog()
         st.caption(t("paper_disclaimer"))
         return
+    if not account_ui.is_pro():
+        st.info(t("paper_pro_only"))
+        if st.button(t("acct_upgrade"), key="paper_upgrade_btn"):
+            account_ui.open_upgrade_dialog()
+        st.caption(t("paper_disclaimer"))
+        return
 
     st.caption(t("sim_signed_in", email=email))
     st.caption(t("paper_hint"))

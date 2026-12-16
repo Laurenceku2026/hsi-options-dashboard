@@ -43,8 +43,8 @@ def main() -> int:
     print("coverage " + json.dumps(flow_snapshot.coverage(), ensure_ascii=False), flush=True)
 
     if not args.no_paper and out.get("intraday", {}).get("status") == "ok":
-        from hsi_dashboard import paper_engine
-        runs = paper_engine.tick_all()
+        from hsi_dashboard import paper_engine, store
+        runs = paper_engine.tick_all(allowed=set(store.pro_owners()))
         print("paper " + json.dumps(runs, ensure_ascii=False), flush=True)
 
     # Status is persisted in the log tables; a failed OpenD must not put the

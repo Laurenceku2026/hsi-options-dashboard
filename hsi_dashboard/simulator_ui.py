@@ -317,20 +317,6 @@ def _render_data_status() -> None:
         st.caption(t("sim_intraday_empty"))
 
 
-def _render_quota() -> bool:
-    """Show the remaining credits and whether another run is allowed."""
-    q = account_ui.quota()
-    if q["unlimited"]:
-        st.caption(t("sim_quota_unlimited"))
-    else:
-        st.caption(t("sim_quota_left", n=q["remaining"]))
-        st.caption(t("sim_charge_note"))
-        if not account_ui.can_consume():
-            st.warning(t("sim_quota_disabled"))
-            return False
-    return True
-
-
 def render_backtest_tab() -> None:
     st.markdown(f"**{t('sim_title')}**")
     email = account_ui.current_email()
@@ -351,7 +337,8 @@ def render_backtest_tab() -> None:
         st.caption(t("sim_data_empty"))
         return
     start, end, windows = _render_window(days)
-    allowed = _render_quota()
+    # Charging still happens on each run, but no quota copy is shown here.
+    allowed = account_ui.can_consume()
     if st.button(t("sim_run"), key="sim_run_btn", disabled=not allowed) and account_ui.charge("backtest"):
         succeeded = False
         with st.spinner(t("sim_running")):

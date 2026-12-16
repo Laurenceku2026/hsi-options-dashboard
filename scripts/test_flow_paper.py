@@ -88,6 +88,9 @@ def main() -> None:
 
     keys2 = {k: v + 30 for k, v in _keys().items()}
     _insert_bar(c, "202612160950", 26120.0, keys2)
+    # A non-Pro owner must not be advanced by the background runner.
+    assert paper_engine.tick_all(conn=c, allowed=set()) == []
+    assert paper_engine.active_session(OWNER, conn=c)["last_ts"] == "202612160945"
     runs = paper_engine.tick_all(conn=c)
     assert runs and runs[0]["status"] == "ok", runs
     assert paper_engine.active_session(OWNER, conn=c)["last_ts"] == "202612160950"

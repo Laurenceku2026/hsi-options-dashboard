@@ -557,8 +557,13 @@ def _open_groups(c, sid: int) -> List[List[Dict[str, Any]]]:
     return list(groups.values())
 
 
-def tick_all(conn=None) -> List[Dict[str, Any]]:
-    """Advance every running session to the newest completed 5-minute bar."""
+def tick_all(conn=None, allowed: Optional[set] = None) -> List[Dict[str, Any]]:
+    """Advance running sessions to the newest completed 5-minute bar.
+
+    ``allowed`` is an optional set of owner emails (Pro accounts). When given,
+    sessions belonging to anyone else are skipped, so a downgraded account
+    cannot keep a simulator running in the background.
+    """
     own = conn is None
     c = conn or connect()
     try:
@@ -570,6 +575,8 @@ def tick_all(conn=None) -> List[Dict[str, Any]]:
         for sess in c.execute(
             "SELECT * FROM sim_paper_sessions WHERE status='running' AND last_ts < ?", (ts,)
         ).fetchall():
+            if allowed is not None and str(sess["owner"]).strip().lower() not in allowed:
+                continue
             try:
                 res = _tick_session(c, dict(sess), ts, all_days)
                 c.commit()

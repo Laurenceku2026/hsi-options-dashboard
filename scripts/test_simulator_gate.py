@@ -117,12 +117,14 @@ def test_paper_section_is_separate_and_member_only() -> None:
     print("  PASS guest: paper section is separate, member-gated, no board/backtest controls")
 
 
-def test_member_backtest_shows_quota() -> None:
+def test_member_backtest_has_no_quota_copy() -> None:
+    """Quota is still charged, but no credit reminders are printed on the page."""
     at = _member_sim()
     body = _text(at)
-    assert "剩餘可用次數" in body or "專業版" in body, body[-800:]
-    assert "執行回測將扣 1 次使用額度。" in body, body[-800:]
-    print("  PASS member: backtest charges a credit and shows remaining uses")
+    for phrase in ("剩餘可用次數", "執行回測將扣 1 次使用額度", "專業版：回測次數不限", "可用次數已用完"):
+        assert phrase not in body, (phrase, body[-800:])
+    assert "執行回測" in [str(b.label) for b in at.get("button")]
+    print("  PASS member: backtest runs without quota reminder copy")
 
 
 def test_gate_helper() -> None:
@@ -141,7 +143,7 @@ def main() -> None:
     test_member_sees_workspace()
     test_window_preset_keeps_simulator_open()
     test_paper_section_is_separate_and_member_only()
-    test_member_backtest_shows_quota()
+    test_member_backtest_has_no_quota_copy()
     test_member_can_run_backtest()
     test_gate_helper()
     print("SIMULATOR GATE TESTS PASSED")

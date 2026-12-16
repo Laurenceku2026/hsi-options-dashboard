@@ -332,6 +332,17 @@ def _is_pro(conn: sqlite3.Connection, actor: str) -> bool:
     return bool(row and row["subscription_tier"] == "pro")
 
 
+def pro_owners() -> list:
+    """All paid accounts, used to gate server-side live simulator runs."""
+    conn = _connect()
+    try:
+        return [str(r["email"]).strip().lower() for r in conn.execute(
+            "SELECT email FROM users WHERE subscription_tier='pro'"
+        )]
+    finally:
+        conn.close()
+
+
 def quota_status(actor: str) -> Dict[str, Any]:
     """Current account state. Never exposes internal rules to the UI layer."""
     conn = _connect()

@@ -12,13 +12,19 @@ sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 _TMP = tempfile.TemporaryDirectory(prefix="hsi-nav-rules-")
 os.environ["HSI_MARKET_DB_PATH"] = str(Path(_TMP.name) / "market.sqlite3")
+os.environ["HSI_DB_PATH"] = str(Path(_TMP.name) / "billing.sqlite3")
 os.environ["USE_MOCK_DATA"] = "true"
 os.environ["ENABLE_LIVE_OPEND"] = "false"
 
 from streamlit.testing.v1 import AppTest  # noqa: E402
-from hsi_dashboard import paper_engine, sim_rules  # noqa: E402
+from hsi_dashboard import paper_engine, sim_rules, store  # noqa: E402
 
 EMAIL = "member@example.com"
+FREE_EMAIL = "free@example.com"
+store.init_db()
+store.create_user(EMAIL, "Passw0rd!")
+store.create_user(FREE_EMAIL, "Passw0rd!")
+store.set_pro(EMAIL)
 
 
 def _click_nav(at: AppTest, key: str) -> None:
@@ -41,9 +47,9 @@ def _text(at: AppTest) -> str:
     return "\n".join(parts)
 
 
-def _member(nav: str = "paper") -> AppTest:
+def _member(nav: str = "paper", email: str = EMAIL) -> AppTest:
     at = _app(nav)
-    at.session_state["acct_email"] = EMAIL
+    at.session_state["acct_email"] = email
     at.run()
     return at
 
@@ -104,6 +110,20 @@ def test_paper_change_follows_back_to_backtest() -> None:
     print("  PASS paper: ruleset selection is shared in both directions")
 
 
+def test_paper_is_pro_only() -> None:
+    at = _member("paper", FREE_EMAIL)
+    assert not [e.value for e in at.exception], [e.value for e in at.exception]
+    body = _text(at)
+    assert "即時模擬盤為專業版功能" in body, body[:1200]
+    assert "規則編輯器" not in body and "即時模擬盤規則" not in body, body[:1200]
+    assert "啟用即時模擬盤" not in [str(b.label) for b in at.get("button")]
+    assert "升級到專業版" in [str(b.label) for b in at.get("button")]
+    # Pro account on the same page sees the full workspace.
+    at2 = _member("paper", EMAIL)
+    assert "即時模擬盤規則" in _text(at2), _text(at2)[:1200]
+    print("  PASS paper: free accounts get the Pro gate, Pro accounts get the workspace")
+
+
 def test_update_rules_keeps_session_history() -> None:
     rules = sim_rules.normalize_rules(None)
     sid = paper_engine.start(EMAIL, "alpha", rules)
@@ -125,6 +145,7 @@ def main() -> None:
     test_nav_buttons_are_all_prominent()
     test_paper_inherits_backtest_ruleset()
     test_paper_change_follows_back_to_backtest()
+    test_paper_is_pro_only()
     test_update_rules_keeps_session_history()
     print("NAV / PAPER RULES TESTS PASSED")
 

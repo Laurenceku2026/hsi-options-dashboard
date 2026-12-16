@@ -145,6 +145,11 @@ def can_consume() -> bool:
     return bool(q["unlimited"]) or (q["remaining"] or 0) > 0
 
 
+def is_pro() -> bool:
+    """True only for a logged-in account on the paid tier."""
+    return bool(quota().get("pro"))
+
+
 def charge(action_key: str) -> bool:
     """Charge one action. Stable nonce makes Streamlit reruns idempotent."""
     nonce_key = f"quota_nonce::{action_key}"
@@ -400,6 +405,11 @@ def _open_account_dialog() -> None:
 def open_account_dialog() -> None:
     """Public sign-in entry for member-only features (e.g. the simulator tab)."""
     _open_account_dialog()
+
+
+def open_upgrade_dialog() -> None:
+    """Public Pro upgrade entry for gated features (e.g. the live simulator)."""
+    _open_plan_dialog()
 
 
 _CHECKOUT_CACHE = "acct_checkout_prepared"
