@@ -181,6 +181,23 @@ def _sign_in(email: str, rerun: bool = True, query_param: bool = True) -> None:
         st.rerun()
 
 
+def _sign_out() -> None:
+    """Sign out: drop local session, auth cookie, URL token and checkout cache."""
+    st.session_state.pop(_SS_EMAIL, None)
+    st.session_state.pop(_SS_PENDING, None)
+    st.session_state.pop(_CHECKOUT_CACHE, None)
+    try:
+        auth._clear_cookie(_TOKEN_COOKIE)
+    except Exception:
+        pass
+    try:
+        if _TOKEN_COOKIE in st.query_params:
+            del st.query_params[_TOKEN_COOKIE]
+    except Exception:
+        pass
+    st.rerun()
+
+
 def _display_name(email: Optional[str]) -> str:
     """Short sidebar name: local part of the email, first letter capitalised."""
     if not email:
@@ -485,6 +502,12 @@ def render_account_header() -> None:
             else:
                 st.session_state[_SS_PENDING] = True
                 _open_account_dialog()
+    if email:
+        if st.sidebar.button(t("acct_logout_btn"), key="acct_logout_btn"):
+            _sign_out()
+    else:
+        if st.sidebar.button(t("acct_login_btn"), key="acct_login_btn"):
+            _open_account_dialog()
     if st.session_state.pop(_SS_PENDING, False) and email:
         _open_plan_dialog()
     st.sidebar.markdown("---")

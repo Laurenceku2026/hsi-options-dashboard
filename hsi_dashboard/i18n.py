@@ -399,6 +399,8 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "acct_checkout_retry": "重試",
         "acct_checkout_open": "開啟付款頁",
         "acct_portal_open": "開啟管理頁",
+        "acct_login_btn": "登入",
+        "acct_logout_btn": "登出",
         # Administrator console (gear → sign-in → user management)
         "adm_gear_help": "管理員入口",
         "adm_login_title": "管理員登入",
@@ -850,6 +852,8 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "acct_checkout_retry": "Retry",
         "acct_checkout_open": "Open checkout",
         "acct_portal_open": "Open billing portal",
+        "acct_login_btn": "Sign in",
+        "acct_logout_btn": "Sign out",
         # Administrator console (gear -> sign-in -> user management)
         "adm_gear_help": "Administrator",
         "adm_login_title": "Administrator sign-in",

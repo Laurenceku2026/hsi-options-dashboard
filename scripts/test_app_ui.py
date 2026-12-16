@@ -35,7 +35,9 @@ def test_public_dashboard_needs_no_login() -> None:
     assert len(at.dataframe) == 13
     assert len(at.get("download_button")) == 1
     labels = [str(b.label) for b in at.get("button")]
-    assert not any("登入" in s or "Sign in" in s for s in labels), labels
+    # Optional sidebar sign-in entry; the board itself never requires it.
+    assert any("登入" in s or "Sign in" in s for s in labels), labels
+    assert not any("登出" in s or "Sign out" in s for s in labels), labels
     # The top-right admin gear is the only credential-gated entry; it does not
     # gate the dashboard itself.
     assert len([s for s in labels if "⚙️" in s]) == 1, labels
@@ -116,9 +118,10 @@ def main() -> None:
         "尚未載入數據" in s or "逐筆覆蓋" in s or "無可用逐筆" in s for s in caps
     ), "r coverage state caption missing"
     assert any("舊算法" in s for s in caps), "legacy r note missing"
-    # Login portal is retired: no sign-in button and no admin gear anywhere.
+    # Login portal is retired; the sidebar has an optional sign-in button.
     labels = [str(b.label) for b in at.get("button")]
-    assert not any("登入" in s or "Sign in" in s for s in labels), labels
+    assert any("登入" in s or "Sign in" in s for s in labels), labels
+    assert not any("登出" in s or "Sign out" in s for s in labels), labels
     assert len([s for s in labels if "⚙️" in s]) == 1, labels
     print("RESULT exceptions: 0")
     print("RESULT tabs:", len(at.tabs), "radio:", len(at.radio))
