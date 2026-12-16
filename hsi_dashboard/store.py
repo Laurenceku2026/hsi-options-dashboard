@@ -652,6 +652,46 @@ def list_accounts() -> List[Dict[str, Any]]:
         conn.close()
 
 
+def list_guest_activity(limit: int = 500) -> List[Dict[str, Any]]:
+    """Admin table: anonymous visitor usage grouped by guest id.
+
+    Guests have no account row; their charges live in ``usage_events`` under
+    ``guest:<id>`` (id stored in the browser cookie ``hsi_guest``).
+    """
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT actor,"
+            " SUM(CASE WHEN charged=1 THEN 1 ELSE 0 END) AS used,"
+            " SUM(CASE WHEN charged=1 AND action_key='manual_refresh' THEN 1 ELSE 0 END) AS manual_refresh,"
+            " SUM(CASE WHEN charged=1 AND action_key='excel_export' THEN 1 ELSE 0 END) AS excel_export,"
+            " SUM(CASE WHEN charged=1 AND action_key='ai_insight' THEN 1 ELSE 0 END) AS ai_insight,"
+            " MIN(created_at) AS first_seen, MAX(created_at) AS last_seen,"
+            " MAX(id) AS last_id"
+            " FROM usage_events WHERE actor LIKE 'guest:%'"
+            " GROUP BY actor ORDER BY last_id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+    finally:
+        conn.close()
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        used = int(row["used"] or 0)
+        out.append(
+            {
+                "guest_id": str(row["actor"])[len("guest:"):],
+                "used": used,
+                "remaining": max(0, FREE_QUOTA - used),
+                "manual_refresh": int(row["manual_refresh"] or 0),
+                "excel_export": int(row["excel_export"] or 0),
+                "ai_insight": int(row["ai_insight"] or 0),
+                "first_seen": str(row["first_seen"] or ""),
+                "last_seen": str(row["last_seen"] or ""),
+            }
+        )
+    return out
+
+
 def admin_create_user(email: str, password: str, tier: str = "free") -> Tuple[bool, str]:
     """Admin-created account: short preset passwords are allowed (>= 6)."""
     ok, reason = create_user(email, password, min_length=6)

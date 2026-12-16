@@ -430,6 +430,24 @@ def _accounts_table(accounts: List[Dict[str, Any]]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _guests_table(guests: List[Dict[str, Any]]) -> pd.DataFrame:
+    rows = []
+    for g in guests:
+        rows.append(
+            {
+                t("adm_col_guest_id"): g["guest_id"],
+                t("adm_col_used"): g["used"],
+                t("adm_col_remaining"): g["remaining"],
+                t("adm_col_manual_refresh"): g["manual_refresh"],
+                t("adm_col_excel_export"): g["excel_export"],
+                t("adm_col_ai_insight"): g["ai_insight"],
+                t("adm_col_first_seen"): g["first_seen"],
+                t("adm_col_last_seen"): g["last_seen"],
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def _render_panel() -> None:
     store.init_db()
     user = current_admin() or _admin_user()
@@ -454,6 +472,19 @@ def _render_panel() -> None:
         )
     else:
         st.info(t("adm_no_users"))
+
+    # --- anonymous guest usage (no account, keyed by browser cookie) ------
+    guests = store.list_guest_activity()
+    with st.expander(t("adm_guests_title"), expanded=False):
+        st.caption(t("adm_total_guests", n=len(guests)))
+        if guests:
+            st.dataframe(
+                _guests_table(guests), use_container_width=True, hide_index=True,
+                height=min(320, 44 + 36 * len(guests)),
+            )
+            st.caption(t("adm_guests_note"))
+        else:
+            st.caption(t("adm_no_guests"))
 
     # --- create -----------------------------------------------------------
     with st.expander(t("adm_add_title"), expanded=False):
