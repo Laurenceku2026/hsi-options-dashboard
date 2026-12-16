@@ -23,6 +23,11 @@ from hsi_dashboard.i18n import t
 _SS_EMAIL = "acct_email"
 _SS_GUEST = "acct_guest_id"
 _SS_PENDING = "acct_pending_upgrade"
+# Set after an explicit sign-out so the still-stale request snapshot
+# (st.context.cookies / URL token captured when the page first loaded) cannot
+# silently restore the previous session on the next rerun.
+_SS_SIGNED_OUT = "acct_signed_out"
+_SS_CLEAR_COOKIE_ONCE = "acct_clear_cookie_once"
 _GUEST_COOKIE = "hsi_guest"
 _TOKEN_COOKIE = "hsi_auth"
 _ACTIVE_SUB_STATUS = {"active", "trialing"}
@@ -112,6 +117,10 @@ def current_email() -> Optional[str]:
     cached = st.session_state.get(_SS_EMAIL)
     if cached:
         return str(cached)
+    # After sign-out, ignore the stale cookie/token snapshot of this page load
+    # until the visitor signs in again in this session.
+    if st.session_state.get(_SS_SIGNED_OUT):
+        return None
     token = auth._token_from_request()
     if not token:
         return None
@@ -163,6 +172,7 @@ def _sign_in(email: str, rerun: bool = True, query_param: bool = True) -> None:
     # A paid-Checkout return passes rerun=False/query_param=False: this is a
     # fresh script run, so the first render already sees the signed-in state.
     store.record_login(email)
+    st.session_state.pop(_SS_SIGNED_OUT, None)
     st.session_state[_SS_EMAIL] = email
     token = store.make_token(email)
     try:
@@ -186,6 +196,11 @@ def _sign_out() -> None:
     st.session_state.pop(_SS_EMAIL, None)
     st.session_state.pop(_SS_PENDING, None)
     st.session_state.pop(_CHECKOUT_CACHE, None)
+    st.session_state[_SS_SIGNED_OUT] = True
+    # The iframe JS that deletes the cookie runs in the browser after this
+    # delta is delivered; a rerun would normally replace it before it fires,
+    # so ask the next run to render the clear snippet as well.
+    st.session_state[_SS_CLEAR_COOKIE_ONCE] = True
     try:
         auth._clear_cookie(_TOKEN_COOKIE)
     except Exception:
@@ -485,6 +500,11 @@ def _open_portal_dialog() -> None:
 def render_account_header() -> None:
     """Top of the sidebar: identity, remaining uses, upgrade entry."""
     store.init_db()
+    if st.session_state.pop(_SS_CLEAR_COOKIE_ONCE, False):
+        try:
+            auth._clear_cookie(_TOKEN_COOKIE)
+        except Exception:
+            pass
     email = current_email()
     q = quota()
     st.sidebar.caption(f"{t('acct_user')}: {_display_name(email)}")
@@ -492,22 +512,30 @@ def render_account_header() -> None:
         st.sidebar.caption(t("acct_pro"))
     else:
         st.sidebar.caption(t("acct_remaining", n=q["remaining"]))
-    if email and q["unlimited"]:
-        if st.sidebar.button(t("acct_manage"), key="acct_manage_btn"):
-            _open_portal_dialog()
-    else:
-        if st.sidebar.button(t("acct_upgrade"), key="acct_upgrade_btn"):
-            if email:
-                _open_plan_dialog()
-            else:
-                st.session_state[_SS_PENDING] = True
+    primary_col, auth_col = st.sidebar.columns([3, 2])
+    open_portal = open_plan = False
+    with primary_col:
+        if email and q["unlimited"]:
+            if st.button(t("acct_manage"), key="acct_manage_btn", use_container_width=True):
+                open_portal = True
+        else:
+            if st.button(t("acct_upgrade"), key="acct_upgrade_btn", use_container_width=True):
+                if email:
+                    open_plan = True
+                else:
+                    st.session_state[_SS_PENDING] = True
+                    _open_account_dialog()
+    with auth_col:
+        if email:
+            if st.button(t("acct_logout_btn"), key="acct_logout_btn", use_container_width=True):
+                _sign_out()
+        else:
+            if st.button(t("acct_login_btn"), key="acct_login_btn", use_container_width=True):
                 _open_account_dialog()
-    if email:
-        if st.sidebar.button(t("acct_logout_btn"), key="acct_logout_btn"):
-            _sign_out()
-    else:
-        if st.sidebar.button(t("acct_login_btn"), key="acct_login_btn"):
-            _open_account_dialog()
+    if open_portal:
+        _open_portal_dialog()
+    if open_plan:
+        _open_plan_dialog()
     if st.session_state.pop(_SS_PENDING, False) and email:
         _open_plan_dialog()
     st.sidebar.markdown("---")

@@ -73,7 +73,7 @@ def test_signed_in_sees_sign_out_and_click_clears_session() -> None:
     print("  PASS signed-in: sidebar shows sign-out; click returns to guest")
 
 
-def test_sign_out_clears_url_token() -> None:
+def test_sign_out_drops_the_url_token() -> None:
     at = AppTest.from_file(APP, default_timeout=90).run()
     at.query_params["hsi_auth"] = "fake-token"
     at.session_state["acct_email"] = EMAIL
@@ -86,10 +86,41 @@ def test_sign_out_clears_url_token() -> None:
     print("  PASS sign-out drops the URL token")
 
 
+def test_sign_out_survives_stale_request_snapshot() -> None:
+    """A still-valid token in the page-load snapshot must not undo sign-out.
+
+    Streamlit's ``st.context.cookies`` / query params reflect the original page
+    load, so popping session state alone re-authenticated the user on rerun.
+    """
+    from unittest import mock
+
+    store.init_db()
+    token = store.make_token(EMAIL)
+    with mock.patch("hsi_dashboard.auth._token_from_request", return_value=token):
+        at = AppTest.from_file(APP, default_timeout=90).run()
+        assert _button(at, "acct_logout_btn") is not None, "token should sign in"
+        _button(at, "acct_logout_btn").click().run()
+        assert not [e.value for e in at.exception], [e.value for e in at.exception]
+        at.run()
+        assert not at.session_state.get("acct_email"), "stale token must not re-sign-in"
+        assert _button(at, "acct_login_btn") is not None
+        assert _button(at, "acct_logout_btn") is None
+    print("  PASS sign-out survives the stale cookie/token snapshot")
+
+
+def test_primary_and_auth_buttons_share_one_row() -> None:
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    cols = [n for n in at._tree if getattr(n, "type", "") == "column"]
+    assert len(cols) >= 2, "sidebar buttons should sit in one column row"
+    print("  PASS sidebar buttons are laid out side by side")
+
+
 def main() -> None:
     test_anonymous_sees_sign_in_not_sign_out()
     test_signed_in_sees_sign_out_and_click_clears_session()
-    test_sign_out_clears_url_token()
+    test_sign_out_drops_the_url_token()
+    test_sign_out_survives_stale_request_snapshot()
+    test_primary_and_auth_buttons_share_one_row()
     print("ACCOUNT BUTTON TESTS PASSED")
 
 
