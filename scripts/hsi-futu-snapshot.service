@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/hsi-options-dashboard
+Environment=HOME=/root
 Environment=HSI_MARKET_DB_PATH=/opt/hsi-options-dashboard/data/hsi_market.sqlite3
 Environment=FUTU_HOST=127.0.0.1
 Environment=FUTU_PORT=11111

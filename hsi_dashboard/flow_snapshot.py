@@ -79,13 +79,11 @@ CREATE TABLE IF NOT EXISTS futu_intraday_log (
 );
 """
 
-# HKEX HSI options: day session 09:30-16:30, after-hours (T+1) 17:15-03:00.
+# HKEX HSI options day session 09:30-16:30. The after-hours (T+1) session is
+# deliberately excluded to keep the rolling intraday table small.
 # A small margin on each side avoids missing the first/last bar of a timer run.
-_SESSION_WINDOWS: Tuple[Tuple[int, int], ...] = (
-    (9 * 60 + 25, 16 * 60 + 35),
-    (17 * 60, 23 * 60 + 59),
-)
-RETENTION_MONTHS = 12
+_SESSION_WINDOWS: Tuple[Tuple[int, int], ...] = ((9 * 60 + 25, 16 * 60 + 35),)
+RETENTION_MONTHS = 6
 MONTH_ABBR = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN",
               "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
@@ -220,11 +218,24 @@ def capture_abx_day(day: Optional[str] = None, *, host: str = "127.0.0.1",
     try:
         ctx = open_context(host, port)
         try:
-            catalog = option_catalog(ctx, max_expiries, max_contracts)
+            catalog = option_catalog(ctx, max_expiries, 1200)
             if not catalog:
                 result.update(status="empty", note="no monthly option codes returned")
                 return result
-            codes = list(catalog)
+            # Only contracts that actually traded today can have a tick
+            # sample. The catalog starts at the lowest strike of the nearest
+            # monthly expiry (mostly deep OTM, zero ticks); a snapshot pass
+            # picks the active ones first and keeps the daily job short.
+            active: List[Tuple[str, int]] = []
+            for part in _quote_rows(ctx, list(catalog), pause=0.15):
+                for r in part.itertuples():
+                    code = str(r.code)
+                    if code in catalog:
+                        active.append((code, _i(r.volume)))
+            active.sort(key=lambda kv: kv[1], reverse=True)
+            codes = [code for code, vol in active if vol > 0][:max_contracts]
+            if not codes:
+                codes = [code for code, _ in active][:max_contracts]
             for i in range(0, len(codes), 100):
                 try:
                     ctx.subscribe(codes[i:i + 100], [SubType.TICKER], subscribe_push=False)
@@ -257,6 +268,12 @@ def capture_abx_day(day: Optional[str] = None, *, host: str = "127.0.0.1",
                 )
                 stored += 1
                 ticks += int(len(tk))
+                # get_rt_ticker is rate limited (~10 calls / 30s), so a full
+                # pass takes minutes. Commit in small batches: otherwise this
+                # connection holds the SQLite write lock and blocks the
+                # 5-minute intraday snapshot for the whole pass.
+                if stored % 20 == 0:
+                    c.commit()
             result["rows"], result["ticks"] = stored, ticks
             if stored == 0:
                 result.update(status="empty", note="no usable tick samples (LV2 permission?)")
@@ -295,7 +312,7 @@ def capture_intraday(now: Optional[datetime] = None, *, host: str = "127.0.0.1",
     try:
         ctx = open_context(host, port)
         try:
-            catalog = option_catalog(ctx, max_expiries, max_contracts)
+            catalog = option_catalog(ctx, max_expiries, max(max_contracts, 1200))
             spot = underlying_spot(ctx)
             result["spot"] = spot
             if not catalog:
@@ -306,8 +323,8 @@ def capture_intraday(now: Optional[datetime] = None, *, host: str = "127.0.0.1",
                 for r in part.itertuples():
                     code = str(r.code)
                     expiry, strike, cp = catalog.get(code, ("", 0, ""))
-                    if not expiry:
-                        continue
+                    if not expiry or _i(r.volume) <= 0:
+                        continue  # only contracts that traded today
                     c.execute(
                         "INSERT OR REPLACE INTO futu_intraday_snapshot "
                         "(ts,d,expiry,strike,cp,code,bid,ask,last,iv,volume,oi,"
@@ -321,6 +338,8 @@ def capture_intraday(now: Optional[datetime] = None, *, host: str = "127.0.0.1",
                          spot, captured),
                     )
                     stored += 1
+                    if stored % 200 == 0:
+                        c.commit()
             result["rows"] = stored
             if stored == 0:
                 result.update(status="empty", note="OpenD returned no usable quotes")

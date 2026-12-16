@@ -589,7 +589,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "sim_abx_summary": "已收錄 {days} 天、{rows} 列合約層 A/B/X，共 {ticks} 筆逐筆。",
         "sim_abx_empty": "尚未收錄；每日 16:50 自動抓取。",
         "sim_intraday_title": "5 分鐘鏈快照",
-        "sim_intraday_summary": "已收錄 {bars} 個時點、{rows} 列合約（{first} 至 {last}），保留最近 12 個月。",
+        "sim_intraday_summary": "已收錄 {bars} 個時點、{rows} 列合約（{first} 至 {last}），保留最近 6 個月。",
         "sim_intraday_empty": "尚未收錄；交易時段每 5 分鐘自動抓取。",
         # --- live paper-trading simulator ----------------------------------
         "paper_title": "即時模擬盤",
@@ -1200,7 +1200,7 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "sim_abx_summary": "{days} days, {rows} contract-level A/B/X rows, {ticks} ticks in total.",
         "sim_abx_empty": "Not captured yet; runs daily at 16:50.",
         "sim_intraday_title": "5-minute chain snapshots",
-        "sim_intraday_summary": "{bars} bars, {rows} contract rows ({first} to {last}); last 12 months retained.",
+        "sim_intraday_summary": "{bars} bars, {rows} contract rows ({first} to {last}); last 6 months retained.",
         "sim_intraday_empty": "Not captured yet; runs every 5 minutes during market hours.",
         # --- live paper-trading simulator ----------------------------------
         "paper_title": "Live simulator",
