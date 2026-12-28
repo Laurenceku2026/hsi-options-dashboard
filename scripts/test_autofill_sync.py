@@ -69,16 +69,17 @@ def test_bridge_contract() -> None:
     check('input[type="password"]' in js, "targets password inputs")
     check("setInterval(scan, 200)" in js, "polls for late autofill")
     check(":-webkit-autofill" in js, "has a fallback autofill detector")
-    check("new WeakMap()" in js and "__hsiAutofillSyncAt" in js,
-          "replay ledger lives on the parent window across iframe rebuilds")
-    check("tracker.setValue('')" in js,
-          "forces a change even when React's tracker already holds the autofilled value")
-    check("MAX = 3" in js and "rec.n >= MAX" in js and "now - rec.t < 600" in js,
-          "bounded replays prevent rerun storms")
+    check("new WeakSet()" in js and "__hsiAutofillSyncAt" in js,
+          "one-shot + cross-iframe throttle prevent rerun storms")
+    check("e.isTrusted" in js and "__hsiAutofillTypedElements" in js,
+          "real keyboard/paste input marks an element as off-limits")
+    check("typed.has(el)" in js, "manually edited fields are never replayed")
+    check("tracker.setValue" not in js and "MAX" not in js,
+          "no forced or repeated replay (would corrupt manual typing)")
     check('aria-label*="密碼"' in js, "covers the shown-password text field in the account dialog")
     src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
     check("render_autofill_sync()" in src, "main() renders one bridge for the whole app")
-    print("  PASS autofill bridge contract (14 checks)")
+    print("  PASS autofill bridge contract (16 checks)")
 
 
 def test_automatic_retry_contract() -> None:
