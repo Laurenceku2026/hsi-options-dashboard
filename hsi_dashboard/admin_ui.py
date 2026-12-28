@@ -90,6 +90,7 @@ _SS_STAGE = "hsi_admin_stage"
 _SS_FAILS = "hsi_admin_fails"
 _SS_LOCK = "hsi_admin_lock"
 _SS_COOKIE_DONE = "hsi_admin_cookie_done"
+_SS_AUTOFILL_RETRY = "hsi_admin_autofill_retry"
 
 
 # --------------------------------------------------------------------------
@@ -347,9 +348,26 @@ def render_admin_screen() -> bool:
     return True
 
 
+def _finish_admin_login() -> None:
+    """Shared success path for the button and the autofill retry."""
+    st.session_state[_SS_USER] = _admin_user()
+    st.session_state[_SS_TOKEN] = make_admin_token()
+    st.session_state[_SS_COOKIE_DONE] = False
+    st.session_state[_SS_FAILS] = 0
+    st.session_state.pop(_SS_LOCK, None)
+    st.session_state.pop(_SS_AUTOFILL_RETRY, None)
+    # Keep the signed token in session_state only. Writing it into the URL
+    # makes the browser navigate; on some Streamlit builds that drops session
+    # state and bounces the admin back to login. The iframe cookie in
+    # _persist_admin_session is the sole cross-refresh handoff.
+    _set_stage("panel")
+    st.rerun()
+
+
 def _render_login_screen() -> None:
     st.title(t("adm_login_title"))
     st.caption(t("adm_login_hint"))
+    # The autofill bridge is rendered once in app.main() and covers this form.
     if not admin_configured():
         st.error(t("adm_not_configured"))
     with st.container(border=True):
@@ -365,6 +383,18 @@ def _render_login_screen() -> None:
         username = username or str(st.session_state.get("hsi_adm_user") or "")
         password = password or str(st.session_state.get("hsi_adm_pw") or "")
         err = st.empty()
+        # A browser-autofilled password reaches the DOM before Streamlit's
+        # widget state. If the previous click saw an empty password, this run
+        # has the synced value -- finish the sign-in without another click.
+        _retry = st.session_state.pop(_SS_AUTOFILL_RETRY, None)
+        _retry_failed = False
+        if _retry == "admin":
+            _u = str(st.session_state.get("hsi_adm_user") or "")
+            _p = str(st.session_state.get("hsi_adm_pw") or "")
+            if _u and _p and not _seconds_locked() and authenticate_admin(_u, _p):
+                _finish_admin_login()
+            elif not _p:
+                _retry_failed = True
         col_login, col_back = st.columns([1, 1])
         with col_login:
             go = st.button(
@@ -380,22 +410,22 @@ def _render_login_screen() -> None:
             if locked > 0:
                 err.warning(t("adm_login_locked", seconds=locked))
             elif authenticate_admin(username, password):
-                token = make_admin_token()
-                st.session_state[_SS_USER] = _admin_user()
-                st.session_state[_SS_TOKEN] = token
-                st.session_state[_SS_COOKIE_DONE] = False
-                st.session_state[_SS_FAILS] = 0
-                st.session_state.pop(_SS_LOCK, None)
-                # Keep the signed token in session_state only. Writing it into
-                # the URL makes the browser navigate; on some Streamlit builds
-                # that drops session state and bounces the admin back to login.
-                # The iframe cookie in _persist_admin_session is the sole
-                # cross-refresh handoff.
-                _set_stage("panel")
-                st.rerun()
+                _finish_admin_login()
+            # user_ok=True with pw_len=0 is the exact signature of a
+            # browser-autofilled password that never reached widget state.
+            # Not a genuine failed attempt: never count it toward the lockout.
+            elif username and not password:
+                if _retry_failed:
+                    err.warning(t("adm_login_autofill_hint"))
+                else:
+                    st.session_state[_SS_AUTOFILL_RETRY] = "admin"
+                    time.sleep(0.8)
+                    st.rerun()
             else:
                 _register_failure()
                 err.error(t("adm_login_failed"))
+        elif _retry_failed:
+            err.warning(t("adm_login_autofill_hint"))
     st.caption(t("adm_security_note"))
 
 

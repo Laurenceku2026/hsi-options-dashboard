@@ -28,6 +28,10 @@ _SS_PENDING = "acct_pending_upgrade"
 # silently restore the previous session on the next rerun.
 _SS_SIGNED_OUT = "acct_signed_out"
 _SS_CLEAR_COOKIE_ONCE = "acct_clear_cookie_once"
+# Set when a sign-in click saw an empty password while the browser had already
+# autofilled the DOM. The next script run finishes the sign-in automatically
+# once Streamlit has caught up with the widget value.
+_SS_AUTOFILL_RETRY = "acct_autofill_retry"
 _GUEST_COOKIE = "hsi_guest"
 _TOKEN_COOKIE = "hsi_auth"
 _ACTIVE_SUB_STATUS = {"active", "trialing"}
@@ -368,6 +372,21 @@ def _render_account_form() -> None:
         autocomplete="current-password" if not registering else "new-password",
     )
     slot = st.empty()
+    # Browser autofill reaches the DOM before it reaches Streamlit's widget
+    # state. A previous click may have set this flag; on this run the widget
+    # value has caught up, so complete the sign-in without a second click.
+    _retry = st.session_state.pop(_SS_AUTOFILL_RETRY, None)
+    _retry_failed = False
+    if _retry == "login":
+        _pw = str(st.session_state.get("acct_password_input") or "")
+        _em = str(st.session_state.get("acct_email_input") or "").strip().lower()
+        if _em and _pw:
+            ok, _ = store.authenticate(_em, _pw)
+            if ok:
+                _sign_in(_em)
+                return
+        elif not _pw:
+            _retry_failed = True
     if registering:
         confirm = st.text_input(
             t("acct_confirm"), type="password", key="acct_confirm_input"
@@ -391,8 +410,20 @@ def _render_account_form() -> None:
             ok, reason = store.authenticate(email, password)
             if ok:
                 _sign_in(email)
+            elif email and not password:
+                # Browser autofill wrote the DOM value without a React change
+                # event, so the backend received an empty password. Give the
+                # sync bridge one short window to deliver it, then retry once.
+                if _retry_failed:
+                    slot.warning(t("acct_autofill_hint"))
+                else:
+                    st.session_state[_SS_AUTOFILL_RETRY] = "login"
+                    time.sleep(0.8)
+                    st.rerun()
             else:
                 slot.error(t("acct_err_invalid") if reason == "invalid" else t("acct_error_generic"))
+    elif _retry_failed:
+        slot.warning(t("acct_autofill_hint"))
 
 
 def _open_account_dialog() -> None:
@@ -522,6 +553,64 @@ def _open_portal_dialog() -> None:
     _dlg()
 
 
+def _open_change_password_dialog() -> None:
+    """Self-service password change for a signed-in account.
+
+    Tokens embed a prefix of the password hash, so after rotating the hash we
+    issue a fresh token for this browser session; any other device still using
+    the old token is signed out automatically.
+    """
+    @st.dialog(t("acct_change_pw_title"))
+    def _dlg() -> None:
+        email = current_email()
+        if not email:
+            st.error(t("acct_error_generic"))
+            return
+        old = st.text_input(
+            t("acct_change_pw_old"), type="password",
+            key="acct_pw_old", autocomplete="current-password",
+        )
+        new = st.text_input(
+            t("acct_change_pw_new"), type="password",
+            key="acct_pw_new", autocomplete="new-password",
+        )
+        new2 = st.text_input(
+            t("acct_change_pw_confirm"), type="password",
+            key="acct_pw_new2", autocomplete="new-password",
+        )
+        st.caption(t("acct_change_pw_hint"))
+        slot = st.empty()
+        if st.button(
+            t("acct_change_pw_submit"), type="primary",
+            use_container_width=True, key="acct_pw_submit",
+        ):
+            if new != new2:
+                slot.error(t("acct_change_pw_mismatch"))
+            else:
+                ok, reason = store.change_password(email, old, new)
+                if not ok:
+                    key = (
+                        f"acct_err_{reason}"
+                        if reason in ("short_password", "wrong_old_password", "no_user")
+                        else "acct_error_generic"
+                    )
+                    slot.error(t(key))
+                    return
+                token = store.make_token(email)
+                try:
+                    auth._write_cookie(token)
+                except Exception:
+                    pass
+                try:
+                    st.query_params[_TOKEN_COOKIE] = token
+                except Exception:
+                    pass
+                st.session_state[_SS_EMAIL] = email
+                st.session_state.pop(_SS_SIGNED_OUT, None)
+                slot.success(t("acct_change_pw_done"))
+    _dlg()
+
+
 def render_account_header() -> None:
     """Top of the sidebar: identity, remaining uses, upgrade entry."""
     store.init_db()
@@ -533,13 +622,18 @@ def render_account_header() -> None:
     email = current_email()
     q = quota()
     st.sidebar.caption(f"{t('acct_user')}: {_display_name(email)}")
-    if q["unlimited"]:
-        st.sidebar.caption(t("acct_pro"))
-    else:
-        st.sidebar.caption(t("acct_remaining", n=q["remaining"]))
-    primary_col, auth_col = st.sidebar.columns([3, 2])
-    open_portal = open_plan = False
-    with primary_col:
+
+    # Row 1: quota label on the left, the single plan button beside it.
+    # Keeping 管理訂閱 / 升級到專業版 next to 「無限次」 frees the row below
+    # for just two buttons (登入/登出 + 改密碼) instead of three cramped ones.
+    label_col, plan_col = st.sidebar.columns([3, 2])
+    with label_col:
+        if q["unlimited"]:
+            st.caption(t("acct_pro"))
+        else:
+            st.caption(t("acct_remaining", n=q["remaining"]))
+    open_portal = open_plan = open_change_pw = False
+    with plan_col:
         if email and q["unlimited"]:
             if st.button(t("acct_manage"), key="acct_manage_btn", use_container_width=True):
                 open_portal = True
@@ -550,6 +644,15 @@ def render_account_header() -> None:
                 else:
                     st.session_state[_SS_PENDING] = True
                     _open_account_dialog()
+
+    # Row 2: auth + password only (guests have no password to change).
+    if email:
+        auth_col, pw_col = st.sidebar.columns([1, 1])
+        with pw_col:
+            if st.button(t("acct_change_pw_btn"), key="acct_change_pw_btn", use_container_width=True):
+                open_change_pw = True
+    else:
+        auth_col = st.sidebar.container()
     with auth_col:
         if email:
             if st.button(t("acct_logout_btn"), key="acct_logout_btn", use_container_width=True):
@@ -561,6 +664,8 @@ def render_account_header() -> None:
         _open_portal_dialog()
     if open_plan:
         _open_plan_dialog()
+    if open_change_pw:
+        _open_change_password_dialog()
     if st.session_state.pop(_SS_PENDING, False) and email:
         _open_plan_dialog()
     st.sidebar.markdown("---")
