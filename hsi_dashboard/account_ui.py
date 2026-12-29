@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 from streamlit.components.v1 import html as components_html
 
-from hsi_dashboard import auth, billing, store, stripe_billing
+from hsi_dashboard import auth, billing, mailer, store, stripe_billing
 from hsi_dashboard.i18n import t
 
 _SS_EMAIL = "acct_email"
@@ -32,6 +32,9 @@ _SS_CLEAR_COOKIE_ONCE = "acct_clear_cookie_once"
 # autofilled the DOM. The next script run finishes the sign-in automatically
 # once Streamlit has caught up with the widget value.
 _SS_AUTOFILL_RETRY = "acct_autofill_retry"
+# The account dialog uses a 3-way radio (login / register / forgot password)
+# so switching views never needs st.rerun(), which would close the dialog.
+_RESET_PARAM = "reset"
 _GUEST_COOKIE = "hsi_guest"
 _TOKEN_COOKIE = "hsi_auth"
 _ACTIVE_SUB_STATUS = {"active", "trialing"}
@@ -357,14 +360,82 @@ def handle_checkout_return() -> None:
     _sign_in(email, rerun=False, query_param=False)
 
 
+def handle_password_reset_return() -> None:
+    """Landing handler for ``/?reset=<token>`` from a password-reset email."""
+    try:
+        token = str(st.query_params.get(_RESET_PARAM) or "").strip()
+    except Exception:
+        return
+    if not token:
+        return
+    # Strip the one-time token before any rerun so it is not left in the
+    # address bar, browser history or a referrer header.
+    try:
+        if _RESET_PARAM in st.query_params:
+            del st.query_params[_RESET_PARAM]
+    except Exception:
+        pass
+    store.init_db()
+    _open_reset_password_dialog(token)
+
+
+def _open_reset_password_dialog(token: str) -> None:
+    @st.dialog(t("acct_reset_title"))
+    def _dlg() -> None:
+        if st.session_state.pop("acct_reset_done", False):
+            st.success(t("acct_reset_done"))
+            return
+        email = store.peek_password_reset(token)
+        if not email:
+            st.error(t("acct_reset_invalid"))
+            return
+        st.caption(t("acct_reset_for", email=email))
+        new = st.text_input(
+            t("acct_reset_new"), type="password",
+            key="acct_reset_new", autocomplete="new-password",
+        )
+        new2 = st.text_input(
+            t("acct_reset_confirm"), type="password",
+            key="acct_reset_new2", autocomplete="new-password",
+        )
+        slot = st.empty()
+        if st.button(
+            t("acct_reset_submit"), type="primary",
+            use_container_width=True, key="acct_reset_submit",
+        ):
+            if new != new2:
+                slot.error(t("acct_change_pw_mismatch"))
+                return
+            ok, reason = store.redeem_password_reset(token, new or "")
+            if not ok:
+                key = (
+                    "acct_err_short_password" if reason == "short_password"
+                    else "acct_reset_invalid" if reason in (
+                        "invalid", "used", "expired", "no_user"
+                    )
+                    else "acct_error_generic"
+                )
+                slot.error(t(key))
+                return
+            # The rotated hash invalidates every old session token; issue a
+            # fresh one for this browser without touching the URL.
+            _sign_in(email, rerun=False, query_param=False)
+            st.session_state["acct_reset_done"] = True
+            slot.success(t("acct_reset_done"))
+    _dlg()
+
+
 def _render_account_form() -> None:
-    st.caption(t("acct_login_required"))
     mode = st.radio(
         t("acct_mode"),
-        [t("acct_login_tab"), t("acct_register_tab")],
+        [t("acct_login_tab"), t("acct_register_tab"), t("acct_forgot_link")],
         key="acct_mode_radio",
         horizontal=True,
     )
+    if mode == t("acct_forgot_link"):
+        _render_forgot_form()
+        return
+    st.caption(t("acct_login_required"))
     registering = mode == t("acct_register_tab")
     email = st.text_input(t("acct_email"), key="acct_email_input", autocomplete="username")
     password = st.text_input(
@@ -426,7 +497,48 @@ def _render_account_form() -> None:
         slot.warning(t("acct_autofill_hint"))
 
 
+def _render_forgot_form() -> None:
+    """Request a one-time reset link. Never reveals whether an email exists."""
+    st.caption(t("acct_forgot_hint"))
+    email = st.text_input(
+        t("acct_email"), key="acct_forgot_email", autocomplete="username"
+    )
+    slot = st.empty()
+    if st.button(
+        t("acct_forgot_submit"), type="primary",
+        use_container_width=True, key="acct_forgot_submit",
+    ):
+        email = (email or "").strip().lower()
+        token, status = store.request_password_reset(email)
+        if status == "bad_email":
+            slot.error(t("acct_err_bad_email"))
+        elif status == "rate_limited":
+            slot.warning(t("acct_forgot_throttled"))
+        elif status == "ok" and token:
+            url = f"{billing.public_base_url()}/?{_RESET_PARAM}={token}"
+            sent, _reason = mailer.send_password_reset_email(
+                email, url,
+                t("acct_reset_mail_subject"),
+                t("acct_reset_mail_body", url=url),
+            )
+            if sent:
+                slot.success(t("acct_forgot_sent"))
+            else:
+                # No SMTP configured (or delivery failed): say so plainly and
+                # point to the existing support address instead of claiming
+                # the email was sent.
+                slot.warning(t("acct_forgot_no_mail"))
+                st.caption(t("acct_contact"))
+        else:
+            # no_user / disabled / db_error all get the same neutral reply.
+            slot.success(t("acct_forgot_sent"))
+
+
 def _open_account_dialog() -> None:
+    # A fresh dialog always starts on the login tab, even if the last one was
+    # closed while the forgot-password view was showing.
+    st.session_state.pop("acct_mode_radio", None)
+
     @st.dialog(t("acct_dialog_title"))
     def _dlg() -> None:
         _render_account_form()

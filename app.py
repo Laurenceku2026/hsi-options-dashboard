@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -48,11 +49,12 @@ from hsi_dashboard.ui_typography import (
 )
 from hsi_dashboard.ai_insight import (
     build_board_profiles,
+    build_cross_month_totals,
     build_oic_context,
     build_tri_board_overview,
     render_ai_oic_insight,
 )
-from hsi_dashboard.market_pipeline import DashboardData, load_dashboard_data
+from hsi_dashboard.market_pipeline import DashboardData, load_display_data
 from hsi_dashboard.technical import enrich_technicals, hk_session_allows_signal, timing_hint
 from hsi_dashboard.theory_sidebar import render_theory_sidebar
 from hsi_dashboard.ziwei_twelve import render_ziwei_section
@@ -66,13 +68,18 @@ from hsi_dashboard.turnover_flow import (
 from hsi_dashboard.tick_flow import tick_coverage_state, tick_source_summary
 from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
-from hsi_dashboard import abx_metrics, account_ui, admin_ui, paper_ui, simulator_ui
+from hsi_dashboard import (
+    abx_metrics, account_ui, admin_ui, daily_view, horizon_view, index_check,
+    master_view, paper_ui, review_view, simulator_ui, strike_view, tech_overlay,
+)
 
 if "lang" not in st.session_state:
     st.session_state.lang = DEFAULT_LANG
 
 _DASHBOARD_KEY = "dashboard_data"
 _DASHBOARD_CTX_KEY = "dashboard_ctx"
+_DASHBOARD_LOAD_KEY = "dashboard_load_ts"
+_MIN_UI_REFRESH_INTERVAL = 2.0
 _AI_STALE_R_KEY = "ai_stale_due_r"
 _BUY_RATIO_SLIDER_KEY = "buy_ratio_slider"
 _NAV_KEY = "top_nav"
@@ -160,11 +167,15 @@ def _empty_dashboard(endpoint: str) -> DashboardData:
 
 
 def refresh_dashboard(host: str, port: int, use_mock: bool, prev_oi: Optional[Dict[str, float]]) -> None:
+    # Shared-snapshot mode: a manual refresh only asks for the newest finished
+    # board written by the single-writer capture unit.  It never opens a new
+    # OpenD session, so N users clicking refresh costs N cheap SQLite reads.
     with st.spinner(t("fetching")):
-        st.session_state[_DASHBOARD_KEY] = load_dashboard_data(
+        st.session_state[_DASHBOARD_KEY] = load_display_data(
             host, port, use_mock=use_mock, prev_oi=prev_oi
         )
         st.session_state[_DASHBOARD_CTX_KEY] = _ctx_signature(host, port, use_mock)
+        st.session_state[_DASHBOARD_LOAD_KEY] = time.time()
         _clear_ai_insight_state()
 
 
@@ -183,7 +194,10 @@ def ensure_dashboard(
     if missing:
         st.session_state[_DASHBOARD_KEY] = _empty_dashboard(endpoint)
         st.session_state[_DASHBOARD_CTX_KEY] = sig
-    if force or stale:
+    # Small debounce against double-clicks / rapid reruns.  Reading the shared
+    # snapshot is cheap, but this also protects the single-flight fallback.
+    last = float(st.session_state.get(_DASHBOARD_LOAD_KEY, 0.0) or 0.0)
+    if (force or stale) and time.time() - last >= _MIN_UI_REFRESH_INTERVAL:
         refresh_dashboard(host, port, use_mock, prev_oi)
 
 
@@ -490,9 +504,7 @@ def sidebar_controls() -> Tuple[bool, bool, float, str, int, Any]:
     )
     state_slot = st.sidebar.empty()
     state_slot.caption(t(f"buy_ratio_state_{cov['state']}", **cov))
-    st.sidebar.caption(t("buy_ratio_hint"))
-    st.sidebar.caption(t("buy_ratio_legacy_note"))
-    st.sidebar.caption(t("sidebar_foot", mult=CONTRACT_MULTIPLIER))
+    st.sidebar.caption(t("buy_ratio_note", mult=CONTRACT_MULTIPLIER))
     return use_mock, True, buy_ratio, host, port, state_slot
 
 
@@ -629,7 +641,12 @@ def _on_export_click() -> None:
 def main():
     sync_lang_from_widget("main_lang_select")
     account_ui.handle_checkout_return()
+    account_ui.handle_password_reset_return()
     inject_dashboard_typography()
+    # One bridge for the whole app: covers the admin sign-in, the account
+    # dialog (login/register/change password) and any other password input.
+    from hsi_dashboard.autofill_sync import render_autofill_sync
+    render_autofill_sync()
     # Public dashboard: content needs no login. The sidebar account header only
     # reports identity / remaining uses and offers the upgrade entry.
     account_ui.render_account_header()
@@ -677,7 +694,10 @@ def _render_live_board(
 
     if data.err:
         st.error(t("fetch_fail", err=data.err))
-        st.info(t("fetch_hint"))
+        if any(k in str(data.err) for k in ("頻率太高", "頻率過高", "30秒最多", "rate limit", "限速")):
+            st.info(t("chain_rate_limit_hint"))
+        else:
+            st.info(t("fetch_hint"))
         return
     if not data.chains:
         st.warning(t("no_chain"))
@@ -714,6 +734,7 @@ def _render_live_board(
     # ① A/B/X headline indicators, derived from the same chain data.
     abx_metrics.render(processed[0], buy_ratio, value_col=flow_value_col,
                        strike_step=_TURNOVER_STEP)
+    daily_view.render_totals_section(processed, buy_ratio, flow_value_col)
 
     if resonance.aligned:
         render_note(t("resonance_banner"))
@@ -775,7 +796,9 @@ def _render_live_board(
     tab_labels = [f"{board_label(b.label)} ({b.strike_time[:10]})" for b in boards]
     tabs = st.tabs(tab_labels)
 
-    for tab, board, df, walls in zip(tabs[:-1], boards, processed, walls_list):
+    # All monthly boards (2612 -> 2703) are shown; previously tabs[:-1]
+    # silently dropped the last board and the fetcher only returned three.
+    for tab, board, df, walls in zip(tabs, boards, processed, walls_list):
         bl = board_label(board.label)
         with tab:
             left, right = st.columns([2, 1])
@@ -808,6 +831,17 @@ def _render_live_board(
             st.dataframe(show, use_container_width=True, height=360)
 
     st.markdown("---")
+    strike_view.render_all_contract_view(processed, boards, buy_ratio,
+                                        strike_step=_TURNOVER_STEP)
+    st.markdown("---")
+    daily_view.render_daily_trend()
+    index_check.render_index_check()
+    daily_view.render_forecast_section()
+    horizon_view.render_horizon_section()
+    daily_view.render_path_section()
+    tech_overlay.render_overlay_section()
+
+    st.markdown("---")
     st.subheader(t("tech_header"))
     render_timing(hint)
 
@@ -822,6 +856,10 @@ def _render_live_board(
 
     st.markdown("---")
     render_ziwei_crosscheck(ziwei_ctx)
+    daily_view.render_observation_uploader()
+    daily_view.render_attribute_uploader()
+    review_view.render_review_section()
+    master_view.render_master_section()
 
     st.markdown("---")
     # ONE global four-dimension AI read, placed at the very bottom of the page:
@@ -844,6 +882,13 @@ def _render_live_board(
         buy_ratio=buy_ratio,
         strike_step=_TURNOVER_STEP,
     )
+    cross_month_totals = build_cross_month_totals(
+        boards=boards,
+        processed=processed,
+        buy_ratio=buy_ratio,
+        value_col=flow_value_col,
+        strike_step=_TURNOVER_STEP,
+    )
     global_ctx = build_oic_context(
         board_label=t("ai_global_board"),
         expiry=" / ".join(str(b.strike_time)[:10] for b in boards),
@@ -864,6 +909,7 @@ def _render_live_board(
         tick_summary=tick_source_summary(processed),
         board_profiles=board_profiles,
         scope="global",
+        cross_month_totals=cross_month_totals,
     )
     render_ai_oic_insight(
         global_ctx,
@@ -877,14 +923,9 @@ def _render_live_board(
     source = t("data_source_mock") if use_mock else t("data_source_live")
     st.caption(t("footer", now=now_hk, session=session, source=source))
 
-    if save_snap and not use_mock and st.session_state.get("last_snap_nonce") != data.fetched_at:
-        all_codes = {}
-        for df in processed:
-            for _, row in df.iterrows():
-                all_codes[row["code"]] = float(row["open_interest"])
-        key = save_today_snapshot(all_codes)
-        st.session_state.last_snap_nonce = data.fetched_at
-        st.sidebar.success(t("snap_saved", day=key, path=snapshot_path_display()))
+    # OI snapshots are written by the single-writer capture unit.  Writing the
+    # same JSON from every browser session would be a read-modify-write race
+    # under concurrent users, so the front end is now strictly read-only.
 
 
 def _main_body():

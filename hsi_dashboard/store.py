@@ -98,6 +98,14 @@ CREATE TABLE IF NOT EXISTS login_history (
     source    TEXT NOT NULL DEFAULT 'password'
 );
 CREATE INDEX IF NOT EXISTS idx_login_email ON login_history(email, id DESC);
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_hash  TEXT PRIMARY KEY,
+    email       TEXT NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    created_at  INTEGER NOT NULL,
+    used_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reset_email ON password_reset_tokens(email, created_at DESC);
 """
 
 
@@ -747,6 +755,27 @@ def admin_set_password(
         conn.close()
 
 
+def change_password(
+    email: str, old_password: str, new_password: str, *, min_length: int = 8
+) -> Tuple[bool, str]:
+    """Self-service password change for a signed-in account.
+
+    The current password must match before the hash is rotated. Tokens embed a
+    prefix of the password hash, so sessions issued before the change stop
+    verifying; the caller should immediately issue a fresh token for this
+    browser session.
+    """
+    email = (email or "").strip().lower()
+    if len(new_password or "") < max(1, int(min_length)):
+        return False, "short_password"
+    rec = get_account(email)
+    if not rec or not rec["active"]:
+        return False, "no_user"
+    if not verify_password(old_password or "", rec):
+        return False, "wrong_old_password"
+    return admin_set_password(email, new_password, min_length=min_length)
+
+
 def admin_set_active(email: str, active: bool) -> bool:
     conn = _connect()
     try:
@@ -821,6 +850,151 @@ def admin_delete_user(email: str) -> Tuple[bool, str]:
             )
         conn.execute("COMMIT")
         return True, "deleted"
+    except sqlite3.Error as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return False, f"db_error:{exc}"
+    finally:
+        conn.close()
+
+
+# --------------------------------------------------------------------------
+# Self-service password reset (forgot password)
+# --------------------------------------------------------------------------
+_RESET_TTL = 30 * 60
+_RESET_COOLDOWN = 60
+_RESET_MAX_PER_HOUR = 3
+
+
+def _reset_hash(token: str) -> str:
+    """Only the SHA-256 digest of a reset token is ever stored on disk."""
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
+def request_password_reset(email: str) -> Tuple[str, str]:
+    """Issue a one-time reset token, returning ``(token, status)``.
+
+    Statuses: ``ok`` / ``no_user`` / ``disabled`` / ``bad_email`` /
+    ``rate_limited`` / ``db_error``. Callers must show the same neutral
+    message for ``no_user`` and ``ok`` so the form cannot enumerate accounts.
+    Rate limiting is per email and enforced inside the write transaction.
+    """
+    email = (email or "").strip().lower()
+    if not _valid_email(email):
+        return "", "bad_email"
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT active FROM users WHERE email=?", (email,)).fetchone()
+        if row is None:
+            conn.execute("ROLLBACK")
+            return "", "no_user"
+        if not row["active"]:
+            conn.execute("ROLLBACK")
+            return "", "disabled"
+        now = int(time.time())
+        recent = conn.execute(
+            "SELECT COUNT(*) AS n, MAX(created_at) AS last"
+            " FROM password_reset_tokens WHERE email=? AND created_at>?",
+            (email, now - 3600),
+        ).fetchone()
+        if int(recent["n"] or 0) >= _RESET_MAX_PER_HOUR:
+            conn.execute("ROLLBACK")
+            return "", "rate_limited"
+        if int(recent["last"] or 0) > now - _RESET_COOLDOWN:
+            conn.execute("ROLLBACK")
+            return "", "rate_limited"
+        # Housekeeping: expired rows can never be redeemed, so they are cheap
+        # to drop here instead of needing a separate timer.
+        conn.execute("DELETE FROM password_reset_tokens WHERE expires_at<?", (now,))
+        token = secrets.token_urlsafe(32)
+        conn.execute(
+            "INSERT INTO password_reset_tokens"
+            " (token_hash,email,expires_at,created_at) VALUES (?,?,?,?)",
+            (_reset_hash(token), email, now + _RESET_TTL, now),
+        )
+        conn.execute("COMMIT")
+        return token, "ok"
+    except sqlite3.Error as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        return "", f"db_error:{exc}"
+    finally:
+        conn.close()
+
+
+def peek_password_reset(token: str) -> Optional[str]:
+    """Return the account email when ``token`` is still redeemable."""
+    if not token:
+        return None
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT email,expires_at,used_at FROM password_reset_tokens"
+            " WHERE token_hash=?",
+            (_reset_hash(token),),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row or row["used_at"] or int(row["expires_at"]) < int(time.time()):
+        return None
+    email = str(row["email"])
+    rec = get_account(email)
+    return email if rec and rec["active"] else None
+
+
+def redeem_password_reset(
+    token: str, new_password: str, *, min_length: int = 8
+) -> Tuple[bool, str]:
+    """Atomically verify the token, rotate the password and burn the token.
+
+    Session tokens embed a prefix of the password hash, so every existing
+    session (other devices included) stops verifying once the hash changes.
+    Statuses: ``ok`` / ``invalid`` / ``used`` / ``expired`` / ``no_user`` /
+    ``short_password`` / ``db_error``.
+    """
+    if len(new_password or "") < max(1, int(min_length)):
+        return False, "short_password"
+    th = _reset_hash(token or "")
+    rec_hash = hash_password(new_password)
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT email,expires_at,used_at FROM password_reset_tokens"
+            " WHERE token_hash=?",
+            (th,),
+        ).fetchone()
+        if row is None:
+            conn.execute("ROLLBACK")
+            return False, "invalid"
+        if row["used_at"]:
+            conn.execute("ROLLBACK")
+            return False, "used"
+        if int(row["expires_at"]) < int(time.time()):
+            conn.execute("ROLLBACK")
+            return False, "expired"
+        email = str(row["email"])
+        user = conn.execute("SELECT active FROM users WHERE email=?", (email,)).fetchone()
+        if not user or not user["active"]:
+            conn.execute("ROLLBACK")
+            return False, "no_user"
+        conn.execute(
+            "UPDATE users SET password_salt=?,password_hash=?,iterations=? WHERE email=?",
+            (rec_hash["salt"], rec_hash["hash"], rec_hash["iterations"], email),
+        )
+        # Burn this token and every other outstanding token for the account so
+        # an older link cannot be replayed after a successful reset.
+        conn.execute(
+            "UPDATE password_reset_tokens SET used_at=? WHERE email=? AND used_at IS NULL",
+            (_now_hk(), email),
+        )
+        conn.execute("COMMIT")
+        return True, "ok"
     except sqlite3.Error as exc:
         try:
             conn.execute("ROLLBACK")
