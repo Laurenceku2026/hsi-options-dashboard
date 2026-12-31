@@ -24,3 +24,13 @@ data/hkex_archive/
 ~$*
 *.jpg
 *.jpeg
+
+# Private research material and app user-guide documents: never publish.
+Test Doc/
+Option App 20261217.pdf
+docs/README.txt
+docs/*.docx
+docs/*.html
+*.docx
+.cursor/
+~WRL*.tmp
