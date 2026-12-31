@@ -172,13 +172,11 @@ def test_mailer_config_and_delivery() -> None:
         )
         assert (ok, reason) == (True, "sent"), reason
         assert sent["msg"]["To"] == EMAIL
-        assert url in sent["msg"].get_content()
-        payloads = [
-            p.get_content() for p in sent["msg"].walk()
-            if p.get_content_type() == "text/html"
-        ]
-        assert len(payloads) == 1 and url in payloads[0]
-        assert "恒指期權看板" in payloads[0] and "HSI Options Dashboard" in payloads[0]
+        parts = {p.get_content_type(): p.get_content() for p in sent["msg"].walk()}
+        assert url in parts["text/plain"]
+        assert url in parts["text/html"]
+        assert "恒指期權看板" in parts["text/html"]
+        assert "HSI Options Dashboard" in parts["text/html"]
         assert sent["tls"] and sent["login"] == "noreply@example.com"
     print("  PASS mailer: not-configured fallback, bilingual HTML, SMTP delivery")
 
