@@ -520,6 +520,7 @@ def _render_forgot_form() -> None:
                 email, url,
                 t("acct_reset_mail_subject"),
                 t("acct_reset_mail_body", url=url),
+                html=mailer.render_reset_email_html(url),
             )
             if sent:
                 slot.success(t("acct_forgot_sent"))

@@ -167,13 +167,20 @@ def test_mailer_config_and_delivery() -> None:
         assert mailer.smtp_ready()
         url = "https://hsi.techlife-suite.com/?reset=abc"
         ok, reason = mailer.send_password_reset_email(
-            EMAIL, url, "Reset", f"link: {url}"
+            EMAIL, url, "Reset", f"link: {url}",
+            html=mailer.render_reset_email_html(url),
         )
         assert (ok, reason) == (True, "sent"), reason
         assert sent["msg"]["To"] == EMAIL
         assert url in sent["msg"].get_content()
+        payloads = [
+            p.get_content() for p in sent["msg"].walk()
+            if p.get_content_type() == "text/html"
+        ]
+        assert len(payloads) == 1 and url in payloads[0]
+        assert "恒指期權看板" in payloads[0] and "HSI Options Dashboard" in payloads[0]
         assert sent["tls"] and sent["login"] == "noreply@example.com"
-    print("  PASS mailer: not-configured fallback and SMTP delivery")
+    print("  PASS mailer: not-configured fallback, bilingual HTML, SMTP delivery")
 
 
 def test_i18n_keys_present_in_both_languages() -> None:
