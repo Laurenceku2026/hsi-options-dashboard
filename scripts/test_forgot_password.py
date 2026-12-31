@@ -172,7 +172,11 @@ def test_mailer_config_and_delivery() -> None:
         )
         assert (ok, reason) == (True, "sent"), reason
         assert sent["msg"]["To"] == EMAIL
-        parts = {p.get_content_type(): p.get_content() for p in sent["msg"].walk()}
+        parts = {
+            p.get_content_type(): p.get_content()
+            for p in sent["msg"].walk()
+            if p.get_content_type().startswith("text/")
+        }
         assert url in parts["text/plain"]
         assert url in parts["text/html"]
         assert "恒指期權看板" in parts["text/html"]
