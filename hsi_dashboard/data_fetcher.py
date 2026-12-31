@@ -5,6 +5,7 @@ from typing import List, Optional, Tuple
 
 import pandas as pd
 
+from .chain_gate import get_option_chain
 from .config import CHAIN_STRIKES_PER_SIDE, HSI_STRIKE_STEP, underlying_code
 from .mock_data import mock_chain_for_expiry, mock_daily_kline, mock_expiry_meta, mock_spot
 
@@ -17,25 +18,37 @@ class BoardExpiry:
     days_to_expiry: int
 
 
-def pick_three_board_expiries(exp_df: pd.DataFrame) -> List[BoardExpiry]:
+# Monthly boards shown on the live dashboard: 2612 -> 2703 (four contracts).
+# The replay engine and AI overviews are list-based (zip over boards), so the
+# count can change without touching the analytics layers.
+BOARD_COUNT = 4
+_BOARD_LABELS = ("near", "next", "quarter", "fourth")
+
+
+def pick_board_expiries(exp_df: pd.DataFrame, count: int = BOARD_COUNT) -> List[BoardExpiry]:
     future = exp_df[exp_df["option_expiry_date_distance"] > 0].copy()
     if future.empty:
         return []
     monthly = future[future["expiration_cycle"] == "MONTH"]
-    source = monthly if len(monthly) >= 3 else future
-    labels = ["near", "next", "quarter"]
+    source = monthly if len(monthly) >= count else future
     boards: List[BoardExpiry] = []
-    for i in range(min(3, len(source))):
+    for i in range(min(count, len(source))):
         row = source.iloc[i]
+        label = _BOARD_LABELS[i] if i < len(_BOARD_LABELS) else f"board{i + 1}"
         boards.append(
             BoardExpiry(
                 strike_time=str(row["strike_time"]),
-                label=labels[i],
+                label=label,
                 expiration_cycle=str(row.get("expiration_cycle", "")),
                 days_to_expiry=int(row["option_expiry_date_distance"]),
             )
         )
     return boards
+
+
+def pick_three_board_expiries(exp_df: pd.DataFrame) -> List[BoardExpiry]:
+    """Backwards-compatible alias for callers that still use the old name."""
+    return pick_board_expiries(exp_df, 3)
 
 
 def _trim_option_chain(chain: pd.DataFrame, spot: float) -> pd.DataFrame:
@@ -91,10 +104,10 @@ def fetch_spot_and_boards(
         if ret != RET_OK:
             return spot, [], [], str(exp)
 
-        boards = pick_three_board_expiries(exp)
+        boards = pick_board_expiries(exp)
         chains: List[pd.DataFrame] = []
         for board in boards:
-            ret, chain = ctx.get_option_chain(code, start=board.strike_time, end=board.strike_time)
+            ret, chain = get_option_chain(ctx, code, start=board.strike_time, end=board.strike_time)
             if ret != RET_OK:
                 return spot, boards, chains, f"{board.strike_time}: {chain}"
             chain = _trim_option_chain(chain, spot)
@@ -168,24 +181,37 @@ def fetch_market_data(
         if ret != RET_OK:
             return spot, [], [], pd.DataFrame(), str(exp)
 
-        boards = pick_three_board_expiries(exp)
+        boards = pick_board_expiries(exp)
+        loaded_boards: List[BoardExpiry] = []
         chains: List[pd.DataFrame] = []
+        fail_notes: List[str] = []
         for board in boards:
-            ret, chain = ctx.get_option_chain(code, start=board.strike_time, end=board.strike_time)
-            if ret != RET_OK:
-                return spot, boards, chains, pd.DataFrame(), f"{board.strike_time}: {chain}"
+            # One board failing (e.g. a shared rate-limit window) must not wipe
+            # out the whole dashboard; skip it and keep the other boards aligned.
+            ret, chain = get_option_chain(ctx, code, start=board.strike_time, end=board.strike_time)
+            if ret != RET_OK or chain is None or chain.empty:
+                fail_notes.append(f"{board.strike_time}: {chain}")
+                continue
             chain = _trim_option_chain(chain, spot)
             codes = chain["code"].tolist()
             if not codes:
                 continue
             snap_parts = []
+            snapshot_ok = True
             for i in range(0, len(codes), 200):
                 ret, part = ctx.get_market_snapshot(codes[i : i + 200])
                 if ret != RET_OK:
-                    return spot, boards, chains, pd.DataFrame(), str(part)
+                    fail_notes.append(str(part))
+                    snapshot_ok = False
+                    break
                 snap_parts.append(part)
+            if not snapshot_ok or not snap_parts:
+                continue
             snap_all = pd.concat(snap_parts, ignore_index=True)
+            loaded_boards.append(board)
             chains.append(_normalize_chain_snapshot(chain, snap_all))
+        if not chains:
+            return spot, [], [], pd.DataFrame(), "; ".join(fail_notes) or "no option chain returned"
 
         # Real A/B/X from tick-by-tick data (HK option LV2). Failures are
         # isolated per contract; chains without ticks fall back to price+r proxy.
@@ -205,6 +231,6 @@ def fetch_market_data(
         )
         if ret == RET_OK and kdata is not None and not kdata.empty:
             kline = kdata
-        return spot, boards, chains, kline, None
+        return spot, loaded_boards, chains, kline, None
     finally:
         ctx.close()

@@ -1,0 +1,11 @@
+[Unit]
+Description=Settle HSI daily forecasts against actual 5-min spot ranges
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hsi-options-dashboard
+Environment=HOME=/root
+Environment=HSI_MARKET_DB_PATH=/opt/hsi-options-dashboard/data/hsi_market.sqlite3
+ExecStart=/opt/hsi-options-dashboard/.venv/bin/python scripts/capture_daily_forecast.py --mode settle

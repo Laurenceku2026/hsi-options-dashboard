@@ -15,7 +15,7 @@ from hsi_dashboard import flow_snapshot  # noqa: E402
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=("abx", "intraday", "both"), default="both")
+    ap.add_argument("--mode", choices=("abx", "intraday", "night", "both"), default="both")
     ap.add_argument("--day", default=None, help="YYYYMMDD for abx, defaults to today (HKT)")
     ap.add_argument("--host", default=os.environ.get("FUTU_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("FUTU_PORT", "11111")))
@@ -40,6 +40,15 @@ def main() -> int:
             max_contracts=args.max_contracts, pause=args.pause, force=args.force,
         )
         print("intraday " + json.dumps(out["intraday"], ensure_ascii=False), flush=True)
+        # Same 5-min timer also covers the T+1 night futures session: when the
+        # day-session capture is off_session, try one night bar instead.
+        if out["intraday"].get("status") == "off_session":
+            out["night"] = flow_snapshot.capture_night(host=args.host, port=args.port)
+            print("night " + json.dumps(out["night"], ensure_ascii=False), flush=True)
+    if args.mode == "night":
+        out["night"] = flow_snapshot.capture_night(
+            host=args.host, port=args.port, force=args.force)
+        print("night " + json.dumps(out["night"], ensure_ascii=False), flush=True)
     print("coverage " + json.dumps(flow_snapshot.coverage(), ensure_ascii=False), flush=True)
 
     # The daily A/B/X run also enforces the 3-year cap on shared daily data.

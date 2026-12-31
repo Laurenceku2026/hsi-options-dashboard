@@ -1,0 +1,11 @@
+[Unit]
+Description=Pre-open daily forecast (09:15 HKT)
+
+[Timer]
+OnCalendar=*-*-* 09:15:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=hsi-daily-forecast-preopen.service
+
+[Install]
+WantedBy=timers.target

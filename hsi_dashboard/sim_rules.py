@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS sim_runs (
 STRUCTURES = (
     "long_call", "long_put", "short_call", "short_put",
     "bull_call_spread", "bear_put_spread",
+    "1c1p", "1c2p",
 )
 SIGNALS = ("oi_change", "volume_surge", "wall_break", "always")
 EXPIRY_CHOICES = ("near", "next", "quarter")
@@ -49,7 +50,7 @@ DIRECTIONS = ("auto", "call", "put")
 FILL_MODES = ("oqp", "mid", "auto")
 
 DEFAULT_RULES: Dict[str, Any] = {
-    "capital": 1_000_000,
+    "capital": 50_000,
     "selection": {
         "expiries": ["near"],
         "strikes_around_atm": 5,
@@ -90,12 +91,29 @@ DEFAULT_RULES: Dict[str, Any] = {
     },
     "risk": {
         "max_positions": 5,
-        "max_premium_pct": 10.0,
+        "max_premium_pct": 20.0,
         "max_margin_pct": 30.0,
-        "daily_loss_limit": 50_000.0,
+        "daily_loss_limit": 5_000.0,
     },
     "session": {
         "entry_on_expiry_week": False,
+    },
+    # 摸頂底區間交易：預設關閉，只有規則明確開啟才改變行為。
+    # max_capture_pct 對應「唔好食到盡」（預計區間 200 點只吃 100-150 點）。
+    # month_end_combo / max_combo_premium 對應月底期業日 + 低期權金的 1C1P/1C2P。
+    "range": {
+        "enabled": False,
+        "source": "research_oi_range",
+        "fixed_low": 0.0,
+        "fixed_high": 0.0,
+        "max_capture_pct": 60.0,
+        "min_reversal_points": 50.0,
+        "target_points": 0.0,
+        "entry_on_edge": True,
+        "exit_on_edge": True,
+        "month_end_combo": False,
+        "max_combo_premium": 0.0,
+        "defensive_lots_scale": 0.5,
     },
 }
 
@@ -137,7 +155,7 @@ def normalize_rules(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         raise RulesetError("ruleset must be a JSON object")
     src = {**DEFAULT_RULES, **raw}
-    groups = ("selection", "entry", "order", "exit", "cost", "risk", "session")
+    groups = ("selection", "entry", "order", "exit", "cost", "risk", "session", "range")
     for g in groups:
         v = src.get(g)
         if not isinstance(v, dict):
@@ -145,7 +163,7 @@ def normalize_rules(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         src[g] = {**DEFAULT_RULES[g], **v}
 
     r: Dict[str, Any] = {"capital": _num(src["capital"], "capital", 10_000, 1_000_000_000)}
-    s, e, o, x, c, k, ses = (src[g] for g in groups)
+    s, e, o, x, c, k, ses, rg = (src[g] for g in groups)
 
     r["selection"] = {
         "expiries": _list_of(s["expiries"], "selection.expiries", EXPIRY_CHOICES),
@@ -193,6 +211,20 @@ def normalize_rules(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     }
     r["session"] = {
         "entry_on_expiry_week": bool(ses["entry_on_expiry_week"]),
+    }
+    r["range"] = {
+        "enabled": bool(rg["enabled"]),
+        "source": _choice(rg["source"], "range.source", ("research_oi_range", "fixed")),
+        "fixed_low": _num(rg["fixed_low"], "range.fixed_low", 0, 100_000),
+        "fixed_high": _num(rg["fixed_high"], "range.fixed_high", 0, 100_000),
+        "max_capture_pct": _num(rg["max_capture_pct"], "range.max_capture_pct", 1, 100),
+        "min_reversal_points": _num(rg["min_reversal_points"], "range.min_reversal_points", 0, 5_000),
+        "target_points": _num(rg["target_points"], "range.target_points", 0, 10_000),
+        "entry_on_edge": bool(rg["entry_on_edge"]),
+        "exit_on_edge": bool(rg["exit_on_edge"]),
+        "month_end_combo": bool(rg["month_end_combo"]),
+        "max_combo_premium": _num(rg["max_combo_premium"], "range.max_combo_premium", 0, 10_000),
+        "defensive_lots_scale": _num(rg["defensive_lots_scale"], "range.defensive_lots_scale", 0.1, 1),
     }
     # Unknown keys are dropped, so an old ruleset never injects hidden behaviour.
     return r
@@ -300,10 +332,19 @@ def presets() -> Dict[str, Dict[str, Any]]:
     active["entry"]["signals"] = ["oi_change", "volume_surge", "wall_break"]
     active["entry"]["signal_mode"] = "any"
     active["risk"]["max_positions"] = 8
+
+    edge = normalize_rules(None)
+    edge["range"]["enabled"] = True
+    edge["range"]["source"] = "research_oi_range"
+    edge["range"]["max_capture_pct"] = 60
+    edge["range"]["min_reversal_points"] = 50
+    edge["entry"]["signals"] = ["always"]
+    edge["order"]["structure"] = "1c1p"
     return {
         "保守單腿": conservative,
         "牛市價差": spread,
         "積極訊號": active,
+        "摸頂底區間": edge,
     }
 
 

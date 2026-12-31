@@ -1,0 +1,13 @@
+[Unit]
+Description=Single-writer live board snapshot (shared by all Streamlit sessions)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hsi-options-dashboard
+Environment=HOME=/root
+Environment=HSI_MARKET_DB_PATH=/opt/hsi-options-dashboard/data/hsi_market.sqlite3
+Environment=FUTU_HOST=127.0.0.1
+Environment=FUTU_PORT=11111
+ExecStart=/opt/hsi-options-dashboard/.venv/bin/python scripts/capture_live_board.py

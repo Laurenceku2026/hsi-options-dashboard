@@ -1,0 +1,11 @@
+[Unit]
+Description=Settle daily forecasts after close (16:40 HKT)
+
+[Timer]
+OnCalendar=*-*-* 16:40:00
+Persistent=true
+RandomizedDelaySec=180
+Unit=hsi-daily-forecast-settle.service
+
+[Install]
+WantedBy=timers.target

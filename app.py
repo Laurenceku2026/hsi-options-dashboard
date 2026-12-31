@@ -70,7 +70,7 @@ from hsi_dashboard.contract_abx import contract_abx_table, split_blocks
 from hsi_dashboard.export_excel import build_workbook
 from hsi_dashboard import (
     abx_metrics, account_ui, admin_ui, daily_view, horizon_view, index_check,
-    master_view, paper_ui, review_view, simulator_ui, strike_view, tech_overlay,
+    master_view, news_ui, paper_ui, review_view, simulator_ui, strike_view, tech_overlay,
 )
 
 if "lang" not in st.session_state:
@@ -929,14 +929,14 @@ def _render_live_board(
 
 
 def _main_body():
-    """Three button-style sections; selection survives every widget rerun."""
+    """Four button-style sections; selection survives every widget rerun."""
     gear_col = render_title_and_lang(with_gear=True)
     admin_ui.render_admin_gear(gear_col)
     render_note(t("app_caption"))
     nav = st.session_state.get(_NAV_KEY, "live")
     st.markdown(f"**{t('nav_title')}**")
     st.markdown(_NAV_CSS, unsafe_allow_html=True)
-    live_col, sim_col, paper_col = st.columns([1, 1, 1], gap="small")
+    live_col, sim_col, paper_col, news_col = st.columns([1, 1, 1, 1], gap="small")
     with live_col:
         st.markdown(_nav_marker(nav == "live"), unsafe_allow_html=True)
         if st.button(
@@ -958,7 +958,19 @@ def _main_body():
         ):
             st.session_state[_NAV_KEY] = "paper"
             st.rerun()
+    with news_col:
+        st.markdown(_nav_marker(nav == "news"), unsafe_allow_html=True)
+        if st.button(
+            t("tab_news"), key="nav_news", use_container_width=True, type="secondary",
+        ):
+            st.session_state[_NAV_KEY] = "news"
+            st.rerun()
     st.caption(t("nav_hint"))
+    # The news tab is a standalone public feed: skip the market-data sidebar so
+    # opening it never triggers a Futu fetch or OI snapshot work.
+    if nav == "news":
+        news_ui.render_news_tab()
+        return
     # The sidebar is section-independent: theory, connection, r, fetch status
     # and twelve-palace suggestions stay visible on backtest / simulator too.
     side, ziwei_ctx = _render_shared_sidebar()

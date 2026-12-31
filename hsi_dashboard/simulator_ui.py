@@ -11,12 +11,16 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
-from hsi_dashboard import account_ui, flow_snapshot, futu_snapshot, hkex_daily, sim_engine, sim_rules
+from hsi_dashboard import (
+    account_ui, daily_forecast, forecast_backtest, flow_snapshot, futu_snapshot,
+    hkex_daily, master_forecast, master_view, param_search, sim_engine, sim_rules,
+)
 from hsi_dashboard.i18n import t
 
 _SS_RESULT = "sim_last_result"
 _SS_WALK = "sim_last_walk"
 _SS_MSG = "sim_last_message"
+_PS_KEY = "ps_last_result"
 
 _EXPIRY_LABELS = {"near": "sim_exp_near", "next": "sim_exp_next", "quarter": "sim_exp_quarter"}
 _SIGNAL_LABELS = {
@@ -93,7 +97,7 @@ def _widget_rules(base: Dict[str, Any]) -> Dict[str, Any]:
     """Render the grouped editor and return the rules dict from widget state."""
     r: Dict[str, Any] = {"capital": st.number_input(
         t("sim_capital"), min_value=10000, max_value=1000000000,
-        value=int(base["capital"]), step=50000, key="sim_capital_w",
+        value=int(base["capital"]), step=5000, key="sim_capital_w",
     )}
     s, e, o, x, c, k, ses = (
         base["selection"], base["entry"], base["order"], base["exit"],
@@ -317,6 +321,258 @@ def _render_data_status() -> None:
         st.caption(t("sim_intraday_empty"))
 
 
+def _pct(v: Optional[float], digits: int = 0) -> str:
+    return "—" if v is None else f"{v:.{digits}%}"
+
+
+def render_param_search(rules: Dict[str, Any], days: List[str]) -> None:
+    """Walk-forward coarse grid search; research only, never applies a result."""
+    with st.expander(t("ps_title"), expanded=False):
+        st.caption(t("ps_hint"))
+        dims = st.multiselect(
+            t("ps_dims"), list(param_search.SEARCH_DIMS),
+            default=list(param_search.DEFAULT_DIMS),
+            format_func=lambda v: t("ps_dim_" + v), key="ps_dims_sel",
+        )
+        folds = st.slider(t("ps_folds"), 1, 3, 1, key="ps_folds_sel")
+        st.caption(t("ps_folds_hint"))
+        splits = param_search.split_days(days, folds=folds)
+        if not splits:
+            st.caption(t("ps_insufficient"))
+            return
+        st.caption(t("ps_split_info", folds=len(splits),
+                     train=min(s["train_days"] for s in splits),
+                     val=min(s["val_days"] for s in splits)))
+        if not param_search.grid(dims):
+            return
+        allowed = account_ui.can_consume()
+        if st.button(t("ps_run"), key="ps_run_btn", disabled=not allowed) \
+                and account_ui.charge("backtest"):
+            ok = False
+            with st.spinner(t("ps_running")):
+                try:
+                    conn = hkex_daily.connect()
+                    try:
+                        def _runner(r, a, b):
+                            return sim_engine.run_backtest(r, a, b, conn=conn).metrics
+                        res = param_search.run_search(
+                            rules, days, runner=_runner, folds=folds, dims=dims)
+                    finally:
+                        conn.close()
+                    st.session_state[_PS_KEY] = res
+                    ok = res.get("status") == "ok"
+                except Exception as exc:  # noqa: BLE001
+                    st.session_state[_PS_KEY] = {
+                        "status": "error",
+                        "note": t("ps_error", err=f"{type(exc).__name__}: {exc}"),
+                    }
+            # A failed search must not burn one of the free user's credits.
+            if ok:
+                account_ui.bump("backtest")
+            else:
+                account_ui.refund("backtest")
+        res = st.session_state.get(_PS_KEY)
+        if not res:
+            return
+        if res.get("status") != "ok":
+            st.caption(res.get("note") or t("ps_insufficient"))
+            return
+        st.markdown(f"**{t('ps_result_title')}**")
+        best, pl, stb = res["best"] or {}, res["plateau"] or {}, res["stability"] or {}
+        c = st.columns(4)
+        c[0].metric(t("ps_best"), ", ".join(
+            f"{k}={v}" for k, v in (best.get("params") or {}).items()) or "—")
+        c[1].metric(t("ps_plateau_size"), f"{pl.get('size', 0)}/{pl.get('total', 0)}")
+        c[2].metric(t("ps_val_mean"), "—" if stb.get("val_mean") is None
+                    else f"{stb['val_mean']:.3f}")
+        c[3].metric(t("ps_gap"), "—" if stb.get("train_val_gap") is None
+                    else f"{stb['train_val_gap']:.3f}")
+        c = st.columns(4)
+        c[0].metric(t("ps_combos"), len(res.get("ranked") or []))
+        c[1].metric(t("ps_calls"), int(res.get("runner_calls") or 0))
+        c[2].metric(t("ps_val_worst"), "—" if stb.get("val_worst") is None
+                    else f"{stb['val_worst']:.3f}")
+        c[3].metric(t("ps_plateau"), pl.get("verdict") or "—")
+        st.caption(t("ps_verdict_plateau") if pl.get("verdict") == "plateau"
+                   else t("ps_verdict_spike"))
+        if stb.get("overfit_flag"):
+            st.warning(t("ps_overfit"))
+        if stb.get("val_count") and not stb.get("val_positive"):
+            st.warning(t("ps_all_negative"))
+        frame = pd.DataFrame(param_search.result_frame(res))
+        st.markdown(f"**{t('ps_table_title')}**")
+        st.dataframe(frame.rename(columns={
+            "rank": t("ps_col_rank"), "train_score": t("ps_col_train"),
+            "val_score": t("ps_col_val"), "in_plateau": t("ps_col_in_plateau"),
+        }), use_container_width=True, height=260)
+        st.download_button(t("ps_csv"), data="\ufeff" + frame.to_csv(index=False),
+                           file_name="hsi_param_search.csv", mime="text/csv")
+        st.caption(t("ps_note"))
+
+
+def render_forecast_backtest() -> None:
+    """Walk-forward replay of the point-in-time forecast log, inside 回測."""
+    with st.expander(t("fbt_title"), expanded=False):
+        st.caption(t("fbt_hint"))
+        try:
+            conn = daily_forecast.connect()
+            raw = forecast_backtest.settled_rows(conn, 250)
+            conn.close()
+            rows = forecast_backtest.add_flow_features(raw)
+        except Exception as exc:  # noqa: BLE001 - DB may be read-only
+            rows = []
+            st.caption(f"{t('fbt_empty')} ({exc})")
+        if not rows:
+            st.caption(t("fbt_empty"))
+            return
+
+        # Row 1: pre-declared filters, no free threshold fitting.
+        c = st.columns(4)
+        window = c[0].selectbox(t("fbt_window"), [20, 60, 120], index=1,
+                                key="fbt_window_sel")
+        flow = c[1].selectbox(t("fbt_flow"), ["all", "a", "b", "balanced"],
+                              format_func=lambda v: t("fbt_flow_" + v),
+                              key="fbt_flow_sel")
+        xs = c[2].selectbox(t("fbt_x"), ["all", "heavy", "light"],
+                            format_func=lambda v: t("fbt_x_" + v),
+                            key="fbt_x_sel")
+        change = c[3].selectbox(t("fbt_change"), ["all", "up", "down", "flat"],
+                                format_func=lambda v: t("fbt_change_" + v),
+                                key="fbt_change_sel")
+        view = rows[-int(window):]
+        view = forecast_backtest.filter_rows(view, flow=flow, x=xs, change=change)
+        res = forecast_backtest.replay(view)
+        if not res["samples"]:
+            st.caption(t("fbt_filter_empty"))
+            view = rows[-int(window):]
+            res = forecast_backtest.replay(view)
+
+        # Row 2: in-sample parameter sandbox. Frozen T-1 features only.
+        with st.expander(t("fbt_params_title"), expanded=False):
+            st.caption(t("fbt_params_hint"))
+            p = st.columns(4)
+            w_a = p[0].number_input(t("fbt_w_a"), 0.0, 3.0, 1.0, 0.1,
+                                    key="fbt_w_a")
+            w_b = p[1].number_input(t("fbt_w_b"), 0.0, 3.0, 1.0, 0.1,
+                                    key="fbt_w_b")
+            w_x = p[2].number_input(t("fbt_w_x"), 0.0, 3.0, 1.0, 0.1,
+                                    key="fbt_w_x")
+            delta_gain = p[3].number_input(t("fbt_delta_gain"), -2.0, 2.0, 0.0, 0.1,
+                                           key="fbt_delta_gain")
+            p = st.columns(3)
+            dir_eps = p[0].number_input(t("fbt_dir_eps"), 0.0, 0.5, 0.08, 0.01,
+                                        key="fbt_dir_eps")
+            drift_k = p[1].number_input(t("fbt_drift_k"), 0.0, 1.0, 0.25, 0.05,
+                                        key="fbt_drift_k")
+            range_scale = p[2].number_input(t("fbt_range_scale"), 0.5, 2.0, 1.0, 0.1,
+                                            key="fbt_range_scale")
+            cf = forecast_backtest.replay(forecast_backtest.counterfactual_rows(
+                view, w_a=w_a, w_b=w_b, w_x=w_x, delta_gain=delta_gain,
+                dir_eps=dir_eps, drift_k=drift_k, range_scale=range_scale))
+            cmp = pd.DataFrame([
+                {"item": t("fbt_baseline"), "dir_hit": _pct(res["dir_hit_rate"]),
+                 "range_cover": _pct(res["avg_range_cover"]),
+                 "mae": _pct(res["mae_close"], 2),
+                 "strategy": "—" if res["strategy_return_pct"] is None
+                             else f"{res['strategy_return_pct']:+.2f}%"},
+                {"item": t("fbt_counterfactual"), "dir_hit": _pct(cf["dir_hit_rate"]),
+                 "range_cover": _pct(cf["avg_range_cover"]),
+                 "mae": _pct(cf["mae_close"], 2),
+                 "strategy": "—" if cf["strategy_return_pct"] is None
+                             else f"{cf['strategy_return_pct']:+.2f}%"},
+            ]).rename(columns={
+                "item": t("fbt_compare_item"), "dir_hit": t("fbt_dir_hit"),
+                "range_cover": t("fbt_range_cover"), "mae": t("fbt_mae"),
+                "strategy": t("fbt_strategy"),
+            })
+            st.dataframe(cmp, use_container_width=True, hide_index=True)
+            st.caption(t("fbt_params_note"))
+
+        c = st.columns(4)
+        c[0].metric(t("fbt_samples"), int(res["samples"]))
+        c[1].metric(t("fbt_dir_hit"), _pct(res["dir_hit_rate"]))
+        c[2].metric(t("fbt_range_cover"), _pct(res["avg_range_cover"]))
+        c[3].metric(t("fbt_mae"), _pct(res["mae_close"], 2))
+        c = st.columns(4)
+        c[0].metric(t("fbt_strategy"),
+                    "—" if res["strategy_return_pct"] is None
+                    else f"{res['strategy_return_pct']:+.2f}%")
+        c[1].metric(t("fbt_benchmark"),
+                    "—" if res["benchmark_return_pct"] is None
+                    else f"{res['benchmark_return_pct']:+.2f}%")
+        c[2].metric(t("fbt_win_rate"), _pct(res["win_rate"]))
+        c[3].metric(t("fbt_max_dd"),
+                    "—" if res["max_drawdown_pct"] is None
+                    else f"{res['max_drawdown_pct']:.2f}%")
+        df = pd.DataFrame(res["per_day"])
+        st.markdown(f"**{t('fbt_chart_title')}**")
+        st.line_chart(df.set_index("d")[["equity", "benchmark"]], height=250)
+        st.caption(t("fbt_chart_caption", strategy=t("fbt_strategy_line"),
+                     benchmark=t("fbt_benchmark_line")))
+
+        dim = st.selectbox(t("fbt_group_dim"),
+                           ["flow_state", "x_state", "change_state"],
+                           format_func=lambda v: t("fbt_dim_" + v),
+                           key="fbt_group_dim_sel")
+        groups = forecast_backtest.group_summary(view, dim)
+        st.markdown(f"**{t('fbt_group_title')}**")
+        st.dataframe(pd.DataFrame(groups).rename(columns={
+            "group": t("fbt_group"), "days": t("fbt_samples"),
+            "dir_hit": t("fbt_dir_hit"), "avg_range_cover": t("fbt_range_cover"),
+            "mae_close": t("fbt_mae"), "strategy_pct": t("fbt_strategy"),
+            "sample_ok": t("fbt_group_ok"),
+        }), use_container_width=True, hide_index=True)
+        st.caption(t("fbt_group_note"))
+
+        st.markdown(f"**{t('fbt_table_title')}**")
+        cols = ["d", "model", "pred_dir", "flow_a", "flow_b", "flow_x",
+                "bias", "x_share", "d_bias", "anchor", "pred_low", "pred_high",
+                "actual_close", "pnl_pct", "equity", "benchmark", "dir_hit",
+                "range_cover"]
+        st.dataframe(df[cols], use_container_width=True, height=260)
+        st.download_button(
+            t("fbt_csv"), data=df[cols].to_csv(index=False).encode("utf-8-sig"),
+            file_name="hsi_forecast_backtest.csv", mime="text/csv",
+        )
+        if not res["sample_ok"]:
+            st.caption(t("fbt_small_sample", n=int(res["samples"]),
+                         need=int(res["min_samples"])))
+        st.caption(t("fbt_note"))
+
+
+def render_pattern_backtest(email: str) -> None:
+    """Settable 'fixed moves' parameter, scored on archived daily calls only.
+
+    The 300+ day HKEX chain has no per-day move labels, so this deliberately
+    does NOT feed tags into sim_engine / param_search (that would be
+    look-ahead).  It shares the exact controls and scoring with the archive
+    comparison panel; read-only, same-period, no orders.
+    """
+    with st.expander(t("fbt_tag_title"), expanded=False):
+        st.caption(t("fbt_tag_hint"))
+        tags, tag_mode = master_view.render_pattern_controls(key_prefix="bt")
+        try:
+            conn = master_forecast.connect()
+            cmp = master_forecast.compare(conn, source=None, owner=email,
+                                          tags=tags, tag_mode=tag_mode)
+            conn.close()
+        except Exception as exc:  # noqa: BLE001
+            st.caption(f"{t('fbt_empty')} ({exc})")
+            return
+        if not cmp.get("overlap"):
+            st.caption(t("fbt_tag_empty"))
+            return
+        m = cmp.get("master") or {}
+        c = st.columns(4)
+        c[0].metric(t("fbt_tag_days"), int(cmp["overlap"]))
+        c[1].metric(t("fbt_tag_hit"), _pct(m.get("hit_rate")))
+        c[2].metric(t("fbt_tag_cover"), _pct(m.get("avg_cover")))
+        c[3].metric(t("fbt_tag_width"), "—" if m.get("avg_width") is None
+                    else f"{float(m['avg_width']):,.0f}")
+        master_view.render_pattern_breakdown(cmp)
+        st.caption(t("fbt_tag_note", proxies=int(cmp.get("proxies", 0))))
+
+
 def render_backtest_tab() -> None:
     st.markdown(f"**{t('sim_title')}**")
     email = account_ui.current_email()
@@ -329,6 +585,10 @@ def render_backtest_tab() -> None:
 
     st.caption(t("sim_signed_in", email=email))
     _render_data_status()
+    # Collapsed by default, and rendered before any early return so the
+    # forecast replay stays available even while option-chain history loads.
+    render_forecast_backtest()
+    render_pattern_backtest(email)
     active = _render_ruleset_bar(email)
     base = _current_rules(email)
     rules = render_rules_editor(email, active, base)
@@ -337,6 +597,7 @@ def render_backtest_tab() -> None:
         st.caption(t("sim_data_empty"))
         return
     start, end, windows = _render_window(days)
+    render_param_search(rules, days)
     # Charging still happens on each run, but no quota copy is shown here.
     allowed = account_ui.can_consume()
     if st.button(t("sim_run"), key="sim_run_btn", disabled=not allowed) and account_ui.charge("backtest"):

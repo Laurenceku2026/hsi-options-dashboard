@@ -78,16 +78,19 @@ def main() -> None:
                 text = i18n.t(f"buy_ratio_state_{state}", **ctx)
                 assert "{" not in text and "}" not in text, (lang, state, text)
                 assert text.strip(), (lang, state)
-            legacy = i18n.t("buy_ratio_legacy_note")
-            assert legacy.strip(), lang
+            note = i18n.t("buy_ratio_note", mult=50)
+            assert note.strip() and "{" not in note and "}" not in note, (lang, note)
     finally:
         i18n.get_lang = original
-    print("OK  bilingual captions: 4 states + legacy note, no format errors")
+    print("OK  bilingual captions: 4 states + merged note, no format errors")
 
-    # 4. Dead mock_toggle key is gone from both dictionaries.
+    # 4. Dead keys are gone; the three old captions were merged into one.
     for lang, messages in i18n._MESSAGES.items():
         assert "mock_toggle" not in messages, lang
-    print("OK  mock_toggle removed from", list(i18n._MESSAGES))
+        for dead in ("buy_ratio_hint", "buy_ratio_legacy_note", "sidebar_foot"):
+            assert dead not in messages, (lang, dead)
+        assert "buy_ratio_note" in messages, lang
+    print("OK  dead keys removed, merged note present in", list(i18n._MESSAGES))
     print("BUY RATIO STATE TESTS PASSED")
 
 

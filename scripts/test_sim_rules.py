@@ -131,6 +131,12 @@ def _base_rules(**over):
     r["selection"]["min_volume"] = 0
     r["selection"]["exit_before_expiry_days"] = 3
     r["exit"]["max_hold_days"] = 30
+    # Deterministic smoke test: the synthetic ATM premium is ~120pt = HK$6,000,
+    # so relax the risk caps to let several positions fill on a small account.
+    # Production defaults (capital 50,000 / max_premium_pct 20) allow one lot.
+    r["risk"]["max_premium_pct"] = 100
+    r["risk"]["max_margin_pct"] = 100
+    r["risk"]["daily_loss_limit"] = 0
     return r
 
 
@@ -139,7 +145,7 @@ def test_engine_no_lookahead_and_european() -> None:
     assert len(res.equity_curve) == len(DAYS), len(res.equity_curve)
     assert res.trades, "synthetic chain should produce at least one trade"
     first_equity = res.equity_curve[0][1]
-    assert first_equity == 1_000_000, "no trade may be filled on the first (signal) day"
+    assert first_equity == 50_000, "no trade may be filled on the first (signal) day"
     for t in res.trades:
         assert DAYS.index(t.opened_d) >= 1, t
         assert DAYS.index(t.closed_d) >= DAYS.index(t.opened_d), t

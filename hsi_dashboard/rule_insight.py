@@ -37,6 +37,35 @@ def _context_lines(ctx: Dict[str, Any], lang: str) -> Tuple[str, str, str]:
             else "Insufficient flow data; lower confidence on direction."
         )
 
+    cross = ctx.get("cross_month_totals") or {}
+    if cross.get("available"):
+        months = cross.get("by_month") or []
+        top = max(months, key=lambda r: float(r.get("total", 0)), default=None)
+        b = cross.get("bucket_totals") or {}
+        conc = (
+            f"資金最集中 {top.get('expiry', '—')}（佔 {top.get('total_share_pct', '—')}%）"
+            if top else ""
+        )
+        if lang.startswith("zh"):
+            flow_line += (
+                f"全市場合計（{cross.get('metric', 'turnover')}）：LC {b.get('lc', 0):,.0f}、"
+                f"SP {b.get('sp', 0):,.0f}、LP {b.get('lp', 0):,.0f}、SC {b.get('sc', 0):,.0f}；"
+                f"Bullish {cross.get('bullish_pct', '—')}%、Bearish {cross.get('bearish_pct', '—')}%、"
+                f"淨額 (LC+SP)-(LP+SC) {float(cross.get('net', 0)):+,.0f}；{conc}。"
+                "（與上述資金流同源，只作跨月份聚合對照，不可相加。）"
+            )
+        else:
+            flow_line += (
+                f" Cross-month totals ({cross.get('metric', 'turnover')}): "
+                f"LC {b.get('lc', 0):,.0f}, SP {b.get('sp', 0):,.0f}, "
+                f"LP {b.get('lp', 0):,.0f}, SC {b.get('sc', 0):,.0f}; "
+                f"bullish {cross.get('bullish_pct', '-')}%, bearish {cross.get('bearish_pct', '-')}%, "
+                f"net (LC+SP)-(LP+SC) {float(cross.get('net', 0)):+,.0f}; "
+                f"largest month {top.get('expiry', '-') if top else '-'} "
+                f"({top.get('total_share_pct', '-') if top else '-'}% of total). "
+                "(Same flow as above, aggregated across months - correlate, never add.)"
+            )
+
     if tech_p.get("available"):
         gate = (
             "時段容許方向判斷"
@@ -71,6 +100,49 @@ def _context_lines(ctx: Dict[str, Any], lang: str) -> Tuple[str, str, str]:
     return flow_line, tech_line, doi_line
 
 
+def _abx_lines(ctx: Dict[str, Any], lang: str) -> Tuple[str, str]:
+    """A/B/X indicator cards + cross-board A/B/X comparison for the local read."""
+    abx = ctx.get("abx_profile") or {}
+    if not abx.get("available"):
+        return "", ""
+    zh = lang.startswith("zh")
+    state = str(abx.get("state", "—"))
+    line = (
+        f"A/B/X 指標卡：A 主動買 {abx.get('a_pct', '—')}%、B 主動賣 {abx.get('b_pct', '—')}%、"
+        f"X 中性 {abx.get('x_pct', '—')}%（{state}），方向強度 A/(A+B) "
+        f"{abx.get('strength_a_over_a_plus_b_pct', '—')}%、bias {abx.get('bias_a_minus_b', '—')}；"
+        f"共識合約 {abx.get('dominant_c_com', '—')}、Top3 行使價集中度 "
+        f"{abx.get('top3_strike_concentration_pct', '—')}%、看漲/看跌比 "
+        f"{abx.get('bull_bear_ratio', '—')}、逐筆覆蓋 "
+        f"{abx.get('tick_contracts', '—')}/{abx.get('contracts_total', '—')}"
+        f"（{abx.get('tick_coverage_pct', '—')}%）。"
+        if zh
+        else (
+            f"A/B/X cards: A aggressive buy {abx.get('a_pct', '-')}%, "
+            f"B aggressive sell {abx.get('b_pct', '-')}%, X neutral {abx.get('x_pct', '-')}% "
+            f"({state}); strength A/(A+B) {abx.get('strength_a_over_a_plus_b_pct', '-')}%, "
+            f"bias {abx.get('bias_a_minus_b', '-')}; consensus {abx.get('dominant_c_com', '-')}, "
+            f"top-3 strike concentration {abx.get('top3_strike_concentration_pct', '-')}%, "
+            f"bull/bear {abx.get('bull_bear_ratio', '-')}, tick coverage "
+            f"{abx.get('tick_contracts', '-')}/{abx.get('contracts_total', '-')} "
+            f"({abx.get('tick_coverage_pct', '-')}%)."
+        )
+    )
+    parts = []
+    for row in ctx.get("tri_board_overview") or []:
+        if row.get("a_pct") is None:
+            continue
+        parts.append(
+            f"{row.get('board', '—')} A/B/X {row.get('a_pct')}/{row.get('b_pct')}/{row.get('x_pct')}%"
+            f"（{row.get('abx_state', '—')}）"
+        )
+    board_line = (
+        ("三盤 A/B/X 對照：" + "；".join(parts) + "。") if zh
+        else ("Cross-board A/B/X: " + "; ".join(parts) + ".")
+    ) if parts else ""
+    return line, board_line
+
+
 def generate_rule_insight(ctx: Dict[str, Any]) -> str:
     lang = get_lang()
     spot = ctx.get("spot_hsi", 0)
@@ -83,6 +155,7 @@ def generate_rule_insight(ctx: Dict[str, Any]) -> str:
     bull = ctx.get("near_month_bull_share_pct", 50)
     profile = ctx.get("oic_profile") or {}
     flow_line, tech_line, doi_line = _context_lines(ctx, lang)
+    abx_line, abx_board_line = _abx_lines(ctx, lang)
 
     top_c = profile.get("top_call_oic_any") or []
     top_p = profile.get("top_put_oic_any") or []
@@ -102,10 +175,10 @@ def generate_rule_insight(ctx: Dict[str, Any]) -> str:
         return f"""*（本地規則解讀；模型 API 無正文時自動啟用，非下單建議）*
 
 **1. 四維對照解讀**
-{board}（到期 {expiry}）恒指 **{spot:,.2f}**。最近 Call 牆 **{pos_call}**（現價 {dist_c}）；最近 Put 牆 **{pos_put}**（現價 {dist_p}）。最大 OIC 堆積：Call **{mc}**（約 {mc_oic} 百萬港元）、Put **{mp}**（約 {mp_oic} 百萬港元）。{flow_line}{tech_line}
+{board}（到期 {expiry}）恒指 **{spot:,.2f}**。最近 Call 牆 **{pos_call}**（現價 {dist_c}）；最近 Put 牆 **{pos_put}**（現價 {dist_p}）。最大 OIC 堆積：Call **{mc}**（約 {mc_oic} 百萬港元）、Put **{mp}**（約 {mp_oic} 百萬港元）。{flow_line}{abx_line}{tech_line}
 
 **2. 三盤共振與分歧**
-三盤共振：**{res_yes}**（{res_line}）。近月看多力量約 **{bull}%**（ΔOI 權重估算）。OIC 存量與 A/B/X 流量只可相關性對照，若兩者方向相反，以「牆位定區間、流量定當日力道」分開解讀。
+三盤共振：**{res_yes}**（{res_line}）。近月看多力量約 **{bull}%**（ΔOI 權重估算）。OIC 存量與 A/B/X 流量只可相關性對照，abx_profile 與 flow_profile 為同源兩種切法亦不可相加；若兩者方向相反，以「牆位定區間、流量定當日力道」分開解讀。{abx_board_line}
 
 **3. 策略傾向**
 價在牆與牆之間時，偏 **SP/SC** 區間收租思路；須同時看到「放量突破牆 + 資金流配合 + 技術面不衝突」才轉 **LC/LP** 順勢。{tech_line}
@@ -124,9 +197,9 @@ def generate_rule_insight(ctx: Dict[str, Any]) -> str:
     pos_put = f"{put_w:,.0f}" if put_w else "—"
     return f"""*(Local rule-based read when the API returns no text; not advice.)*
 
-**1. Four-dimension read** — {board} exp {expiry}, spot **{spot:,.2f}**. Call wall **{pos_call}**, Put wall **{pos_put}**. {flow_line} {tech_line}
+**1. Four-dimension read** — {board} exp {expiry}, spot **{spot:,.2f}**. Call wall **{pos_call}**, Put wall **{pos_put}**. {flow_line} {abx_line} {tech_line}
 
-**2. Resonance & divergence** — Resonance: **{aligned}**. {res_line}. Bull share ~**{bull}%**. OIC stock and A/B/X flow can only be correlated, never added; if they disagree, read walls as range and flow as today's force.
+**2. Resonance & divergence** — Resonance: **{aligned}**. {res_line}. Bull share ~**{bull}%**. OIC stock and A/B/X flow can only be correlated, never added; abx_profile and flow_profile are two splits of the same flow, also never added; if they disagree, read walls as range and flow as today's force. {abx_board_line}
 
 **3. Bias** — Range: SP/SC between walls; shift to LC/LP only on a wall break + confirming flow + non-conflicting technicals.
 

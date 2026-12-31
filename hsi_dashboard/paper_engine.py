@@ -364,6 +364,50 @@ def _apply_bar(chain: Dict[Key, Dict[str, Any]], rules: Dict[str, Any],
         last_vol[ks], last_oi[ks] = vol, oi
 
 
+def _day_range(c, today: str, rules: Dict[str, Any]):
+    """Fixed or research OI range for today; None when the arm is off/unavailable."""
+    g = rules["range"]
+    if not g["enabled"]:
+        return None
+    lo, hi = float(g["fixed_low"]), float(g["fixed_high"])
+    if g["source"] == "research_oi_range" and c.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_oi_range'"
+    ).fetchone():
+        row = c.execute(
+            "SELECT range_low, range_high FROM research_oi_range "
+            "WHERE d=? ORDER BY captured_at DESC LIMIT 1", (today,)
+        ).fetchone()
+        if row and row[0] is not None and row[1] is not None:
+            lo, hi = float(row[0]), float(row[1])
+    return (lo, hi) if hi > lo else None
+
+
+def _range_state(state: Dict[str, Any], today: str) -> Dict[str, Any]:
+    rs = state.setdefault("range", {})
+    if rs.get("day") != today:
+        rs.clear()
+        rs["day"] = today
+    return rs
+
+
+def _edge_direction(rules: Dict[str, Any], rs: Dict[str, Any], spot: float,
+                    rng) -> Optional[str]:
+    """摸頂底：觸底反彈買上、觸頂回落沽，需最少反轉點數確認。"""
+    g = rules["range"]
+    rev = float(g["min_reversal_points"])
+    low, high = rs.get("low", spot), rs.get("high", spot)
+    if low <= rng[0] and spot >= low + rev and rs.get("edge_fired") != "call":
+        return "call"
+    if high >= rng[1] and spot <= high - rev and rs.get("edge_fired") != "put":
+        return "put"
+    return None
+
+
+def _is_month_end(today: str, dte: int) -> bool:
+    """Approximation for 月底/期業日: late calendar days or the expiry week."""
+    return int(today[6:8]) >= 28 or dte <= 5
+
+
 def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict[str, Any]:
     sid, rules = int(sess["id"]), sim_rules.normalize_rules(json.loads(sess["payload"]))
     state = {**_fresh_state(), **json.loads(sess["state"] or "{}")}
@@ -374,6 +418,12 @@ def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict
     spot = _spot(chain)
     cash = float(sess["cash"])
     today = ts[:8]
+    rng = _day_range(c, today, rules)
+    rs = _range_state(state, today)
+    if spot is not None:
+        rs["low"] = min(rs.get("low", spot), spot)
+        rs["high"] = max(rs.get("high", spot), spot)
+        rs["spot"] = spot
 
     def mid(key: Key) -> Optional[float]:
         return _mid(chain, key, rules)
@@ -398,8 +448,34 @@ def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict
         except (ValueError, TypeError):
             hold_days = 0
         dte = _dte(group[0]["expiry"], ts, all_days)
+        rng_reason = ""
+        if rng and rules["range"]["enabled"] and spot is not None:
+            g = rules["range"]
+            width = rng[1] - rng[0]
+            target = float(g["target_points"]) or width * float(g["max_capture_pct"]) / 100
+            entry_spots = rs.setdefault("entry_spot", {})
+            extremes = rs.setdefault("extreme", {})
+            key = str(pid)
+            if key not in entry_spots:
+                entry_spots[key] = spot
+            bull = group[0]["direction"] == "call"
+            extremes[key] = max(extremes.get(key, spot), spot) if bull else \
+                min(extremes.get(key, spot), spot)
+            move = (extremes[key] - entry_spots[key]) if bull else \
+                (entry_spots[key] - extremes[key])
+            if move >= target:
+                rng_reason = "range_target"
+            elif g["exit_on_edge"]:
+                if bull and rs.get("high", 0) >= rng[1] \
+                        and spot <= rs["high"] - g["min_reversal_points"]:
+                    rng_reason = "range_reversal"
+                elif (not bull) and rs.get("low", 0) <= rng[0] \
+                        and spot >= rs["low"] + g["min_reversal_points"]:
+                    rng_reason = "range_reversal"
         reason = ""
-        if pnl_pct >= rules["exit"]["take_profit_pct"]:
+        if rng_reason:
+            reason = rng_reason
+        elif pnl_pct >= rules["exit"]["take_profit_pct"]:
             reason = "take_profit"
         elif pnl_pct <= -rules["exit"]["stop_loss_pct"]:
             reason = "stop_loss"
@@ -451,6 +527,9 @@ def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict
             state["spot_hist"].append(spot)
             del state["spot_hist"][-21:]
         want = e["signals"]
+        g = rules["range"]
+        edge_dir = (_edge_direction(rules, rs, spot, rng)
+                    if rng and g["enabled"] and g["entry_on_edge"] else None)
         for choice in s["expiries"]:
             ei = {"near": 0, "next": 1, "quarter": 2}.get(choice, 99)
             if ei >= len(exps):
@@ -466,9 +545,11 @@ def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict
             cp = "C" if guess == "call" else "P"
             fired, wall_dir = _signals(chain, rules, exp, strikes, spot, cp, state)
             passed = all(fired[x] for x in want) if e["signal_mode"] == "all" else any(fired[x] for x in want)
+            if edge_dir:
+                passed = True  # 摸頂底是獨立入場模式，不再等常規訊號
             if not passed:
                 continue
-            direction = sim_engine._direction(rules, state["spot_hist"], wall_dir)
+            direction = edge_dir or sim_engine._direction(rules, state["spot_hist"], wall_dir)
             specs = sim_engine._leg_specs(o["structure"], direction, exp, strikes, spot, rules)
             if specs is None:
                 continue
@@ -479,6 +560,12 @@ def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict
             px0 = mid(primary)
             if px0 is None or px0 < s["min_premium"] or int(row["oi"] or 0) < s["min_oi"] or int(row["dv"] or 0) < s["min_volume"]:
                 continue
+            combo = o["structure"] in ("1c1p", "1c2p")
+            if combo and rng and g["enabled"]:
+                if g["month_end_combo"] and not _is_month_end(today, dte):
+                    continue
+                if g["max_combo_premium"] > 0 and px0 > g["max_combo_premium"]:
+                    continue
             if any((exp, k, cc) not in chain for k, cc, _ in specs):
                 continue
             leg_rows: List[Tuple[str, int, str, int, float]] = []
@@ -493,12 +580,15 @@ def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict
                 net += qty * px
             if not ok:
                 continue
-            f = _fees(o["lots"], len(leg_rows), rules)
-            cost_hkd = net * CONTRACT_MULTIPLIER * o["lots"] + f
+            eff_lots = o["lots"]
+            if rng and g["enabled"] and _is_month_end(today, dte):
+                eff_lots = max(1, int(round(o["lots"] * g["defensive_lots_scale"])))
+            f = _fees(eff_lots, len(leg_rows), rules)
+            cost_hkd = net * CONTRACT_MULTIPLIER * eff_lots + f
             if cost_hkd > 0 and cost_hkd > rules["capital"] * rules["risk"]["max_premium_pct"] / 100:
                 continue
             short_exposure = sum(
-                -qty * px * CONTRACT_MULTIPLIER * o["lots"] for _, _, _, qty, px in leg_rows if qty < 0
+                -qty * px * CONTRACT_MULTIPLIER * eff_lots for _, _, _, qty, px in leg_rows if qty < 0
             )
             if short_exposure > rules["capital"] * rules["risk"]["max_margin_pct"] / 100:
                 continue
@@ -521,7 +611,7 @@ def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict
                     "(session_id,pid,expiry,strike,cp,qty,lots,entry_points,fees_open,"
                     " structure,direction,opened_ts,opened_d,state) "
                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'open')",
-                    (sid, pid, exp2, strike, cc, qty, o["lots"], net, f,
+                    (sid, pid, exp2, strike, cc, qty, eff_lots, net, f,
                      o["structure"], direction, ts, today),
                 )
             _event(c, sid, ts, "open",
@@ -531,6 +621,8 @@ def _tick_session(c, sess: Dict[str, Any], ts: str, all_days: List[str]) -> Dict
             state["last_entry_ts"] = ts
             state["entries_today"] = int(state["entries_today"]) + 1
             entered += 1
+            if edge_dir:
+                rs["edge_fired"] = edge_dir
             if len(open_groups) + entered >= rules["risk"]["max_positions"]:
                 break
 

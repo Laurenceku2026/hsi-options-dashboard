@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from . import hkex_daily
+from .chain_gate import get_option_chain
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS futu_chain_snapshot (
@@ -98,7 +99,7 @@ def capture_day(day: Optional[str] = None, *, host: str = "127.0.0.1", port: int
             ]
             stored = 0
             for strike_time, exp_code in pairs:
-                ret, chain = ctx.get_option_chain("HK.800000", start=strike_time, end=strike_time)
+                ret, chain = get_option_chain(ctx, "HK.800000", start=strike_time, end=strike_time)
                 if ret != RET_OK or chain is None or chain.empty:
                     continue
                 codes = chain["code"].tolist()

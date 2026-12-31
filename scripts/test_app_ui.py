@@ -35,7 +35,8 @@ def test_public_dashboard_needs_no_login() -> None:
     # healthy lower bound instead of an exact count.
     assert len(at.get("plotly_chart")) >= 7
     assert len(at.dataframe) >= 9
-    assert len(at.get("download_button")) == 1
+    # Excel export plus the 時辰 observation CSV template.
+    assert len(at.get("download_button")) >= 1
     labels = [str(b.label) for b in at.get("button")]
     # Optional sidebar sign-in entry; the board itself never requires it.
     assert any("登入" in s or "Sign in" in s for s in labels), labels
@@ -67,7 +68,8 @@ def main() -> None:
     # healthy lower bound instead of an exact count.
     assert len(at.get("plotly_chart")) >= 7
     assert len(at.dataframe) >= 9
-    assert len(at.get("download_button")) == 1
+    # Excel export plus the 時辰 observation CSV template.
+    assert len(at.get("download_button")) >= 1
     all_exp = [str(e.label) for e in at.get("expander")]
     ai = [
         s

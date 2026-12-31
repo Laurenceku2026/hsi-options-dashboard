@@ -37,14 +37,43 @@ div[data-testid="stCaptionContainer"] {
   color: #1f2937;
 }
 .dashboard-note strong { font-weight: 600; }
-/* 分頁：近月 / 次月 / 季月 */
-button[data-baseweb="tab"] {
-  font-size: 1.08rem !important;
-  font-weight: 600 !important;
-  padding: 0.5rem 1rem !important;
+/* 分頁：近月 / 次月 / 季月 / 遠月 —— 每格一個可見外框，比照「下載 Excel」按鈕。
+   Streamlit >=1.6x 已改用 react-aria tabs（[data-testid="stTab"]），
+   不再輸出 BaseWeb 的 button[data-baseweb="tab"]；兩套選擇器都保留以相容。 */
+div[data-testid="stTabs"] [role="tablist"] {
+  gap: 0.5rem !important;
+  border-bottom: none !important;
+  padding-bottom: 0.2rem !important;
 }
-button[data-baseweb="tab"][aria-selected="true"] {
-  border-bottom-width: 3px !important;
+/* tab-list 自帶的貫穿底線（::after）與選中紅底線要讓位給外框 */
+div[data-testid="stTabs"] [role="tablist"]::after { display: none !important; }
+div[data-testid="stTabs"] .react-aria-SelectionIndicator { display: none !important; }
+div[data-baseweb="tab-list"] {
+  gap: 0.5rem !important;
+  border-bottom: none !important;
+}
+button[data-baseweb="tab"], [data-testid="stTab"] {
+  box-sizing: border-box !important;
+  height: auto !important;
+  min-height: 2.3rem !important;
+  font-size: 1rem !important;
+  font-weight: 600 !important;
+  padding: 0.35rem 0.85rem !important;
+  border: 1px solid rgba(49, 51, 63, 0.28) !important;
+  border-radius: 0.5rem !important;
+  background: #ffffff !important;
+  color: #31333f !important;
+  box-shadow: 0 1px 2px rgba(31, 41, 55, 0.05) !important;
+}
+button[data-baseweb="tab"]:hover, [data-testid="stTab"]:hover {
+  border-color: #8a94a6 !important;
+  background: #f7f9fc !important;
+}
+button[data-baseweb="tab"][aria-selected="true"], [data-testid="stTab"][aria-selected="true"] {
+  border: 1px solid var(--primary-color, #ff4b4b) !important;
+  background: rgba(255, 75, 75, 0.07) !important;
+  color: var(--primary-color, #ff4b4b) !important;
+  box-shadow: 0 1px 5px rgba(255, 75, 75, 0.14) !important;
 }
 /* 頂部四格指標 */
 div[data-testid="stMetricLabel"] {

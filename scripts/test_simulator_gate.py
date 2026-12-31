@@ -49,7 +49,7 @@ def test_guest_sees_gate() -> None:
     assert at.session_state.get("top_nav") == "sim"
     nav = [str(b.label) for b in at.get("button")
            if str(getattr(b, "key", "")).startswith("nav_")]
-    assert nav == ["即時看板", "回測", "實時模擬盤"], nav
+    assert nav == ["即時看板", "回測", "實時模擬盤", "20大財經新聞"], nav
     assert len(at.tabs) == 0, "simulator section replaces the board tabs"
     body = _text(at)
     assert "僅供註冊用戶使用" in body, body[:500]

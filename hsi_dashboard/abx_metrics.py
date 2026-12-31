@@ -27,8 +27,14 @@ def compute(
     *,
     value_col: str = "turnover",
     strike_step: float = 200.0,
+    flow: pd.DataFrame | None = None,
 ) -> Dict[str, Any]:
-    """Return the five headline numbers plus the caption ingredients."""
+    """Return the five headline numbers plus the caption ingredients.
+
+    ``flow`` lets callers that already built the six-bucket frame reuse it
+    (AI insight context builds three boards at once), while keeping ONE
+    implementation of every number shown on the indicator cards.
+    """
     summary = tick_source_summary([df])
     empty = {
         "a": 0.0, "b": 0.0, "x": 0.0, "bullish": 0.0, "bearish": 0.0,
@@ -37,7 +43,8 @@ def compute(
         "ready": False,
     }
     table = contract_abx_table(df, value_col=value_col, buy_ratio=buy_ratio)
-    flow = build_flow_frame(df, buy_ratio, value_col=value_col, strike_step=strike_step)
+    if flow is None:
+        flow = build_flow_frame(df, buy_ratio, value_col=value_col, strike_step=strike_step)
     if table.empty:
         return empty
 

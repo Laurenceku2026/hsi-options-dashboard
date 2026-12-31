@@ -1,4 +1,9 @@
-"""Fetch Futu data once per refresh, compute OIC/walls, store in session."""
+"""Fetch Futu data once per refresh, compute OIC/walls, store in session.
+
+``load_dashboard_data`` is the *single-writer* path used by the systemd capture
+unit.  The Streamlit front end uses ``load_display_data`` instead, which reads
+the finished shared snapshot published by that unit.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +23,6 @@ from hsi_dashboard.algorithm import (
     label_flow_simple,
 )
 from hsi_dashboard.data_fetcher import BoardExpiry, fetch_market_data
-from hsi_dashboard.i18n import t
 
 
 @dataclass
@@ -101,3 +105,72 @@ def load_dashboard_data(
         fetched_at=now,
         endpoint=endpoint,
     )
+
+
+def _unavailable(endpoint: str, message: str) -> DashboardData:
+    now = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M:%S")
+    return DashboardData(
+        spot=0.0,
+        boards=[],
+        chains=[],
+        processed=[],
+        walls_list=[],
+        resonance=detect_resonance([]),
+        kline=pd.DataFrame(),
+        err=message,
+        fetched_at=now,
+        endpoint=endpoint,
+    )
+
+
+def load_display_data(
+    host: str,
+    port: int,
+    *,
+    use_mock: bool,
+    prev_oi: Optional[Dict[str, float]],
+    shared_ttl: Optional[float] = None,
+    allow_direct: bool = True,
+) -> DashboardData:
+    """
+    Front-end entry: read the shared finished snapshot instead of opening OpenD.
+
+    The systemd capture unit is the single writer.  A direct fetch is only a
+    fallback for the window before that unit has produced its first snapshot
+    (or while it is down); a cross-process single-flight lock plus a global
+    minimum interval keep N concurrent users down to at most one such fetch.
+    Mock mode keeps the old in-process behaviour for local dev / AppTest.
+    """
+    if use_mock:
+        return load_dashboard_data(host, port, use_mock=True, prev_oi=prev_oi)
+    from . import live_board
+
+    endpoint = f"{host}:{port}"
+    snap = live_board.read_snapshot(max_age=shared_ttl)
+    if snap is not None:
+        return snap
+    if not allow_direct:
+        return _unavailable(endpoint, "共享即時盤快照尚未產生，請稍後再試")
+
+    with live_board.single_flight() as acquired:
+        # The lock winner (capture unit or another session) may have just
+        # published a snapshot while we were waiting.
+        snap = live_board.read_snapshot(max_age=shared_ttl)
+        if snap is not None:
+            return snap
+        if not acquired:
+            return _unavailable(endpoint, "即時盤正在更新，請稍後再試")
+        if not live_board.can_direct_fetch():
+            stale = live_board.read_snapshot(max_age=live_board.SNAPSHOT_TTL * 4)
+            if stale is not None:
+                return stale
+            return _unavailable(endpoint, "即時盤正在更新，請稍後再試")
+
+        live_board.mark_direct_fetch()
+        data = load_dashboard_data(host, port, use_mock=False, prev_oi=prev_oi)
+        if data.err:
+            live_board.log_run("direct_error", str(data.err)[:250])
+        else:
+            live_board.write_snapshot(data)
+            live_board.log_run("direct_ok", f"fetched_at={data.fetched_at}")
+        return data

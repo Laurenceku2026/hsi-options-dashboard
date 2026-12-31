@@ -327,6 +327,10 @@ def _leg_specs(structure: str, direction: str, expiry: str, strikes: List[int],
         "short_put": (bullish, [(k, "P", -1)]),
         "bull_call_spread": (bullish, [(k, "C", 1), (k + width * strike_step(k), "C", -1)]),
         "bear_put_spread": (not bullish, [(k, "P", 1), (k - width * strike_step(k), "P", -1)]),
+        # 1C1P = 長 1 call + 長 1 put；1C2P = 長 1 call + 長 2 put（偏淡跨式）。
+        # 行使價用 strike_offset 控制 200-400 點價外（每檔 200 點）。
+        "1c1p": (True, [(k, "C", 1), (k, "P", 1)]),
+        "1c2p": (True, [(k, "C", 1), (k, "P", 2)]),
     }
     ok, specs = table[structure]
     return specs if ok else None

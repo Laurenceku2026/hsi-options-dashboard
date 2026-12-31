@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from . import hkex_daily
+from .chain_gate import get_option_chain
 from .tick_flow import _abx_shares
 
 SCHEMA = """
@@ -78,12 +79,29 @@ CREATE TABLE IF NOT EXISTS futu_intraday_log (
     note TEXT DEFAULT '',
     captured_at TEXT NOT NULL
 );
+-- After-hours (T+1) HSI FUTURES main-continuous price path.
+-- The spot index HK.800000 and HSI options do NOT trade at night, so the
+-- night session is captured as ONE lightweight futures price per 5-min bar
+-- and never mixed into the option-chain intraday table.
+CREATE TABLE IF NOT EXISTS futu_night_snapshot (
+    ts TEXT PRIMARY KEY,
+    d TEXT NOT NULL,
+    last REAL,
+    spot_ref REAL,
+    captured_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_night_day ON futu_night_snapshot (d);
 """
 
 # HKEX HSI options day session 09:30-16:30. The after-hours (T+1) session is
 # deliberately excluded to keep the rolling intraday table small.
 # A small margin on each side avoids missing the first/last bar of a timer run.
 _SESSION_WINDOWS: Tuple[Tuple[int, int], ...] = ((9 * 60 + 25, 16 * 60 + 35),)
+# Friend's "day range" starts with the night HSI (GHSI) at 22:30 HKT; a few
+# minutes of margin on each side, ending with the HKEX T+1 close at 03:00.
+NIGHT_FUTURES_CODE = "HK.HSImain"
+_NIGHT_START = 22 * 60 + 25   # 22:25 (pre-open margin for 22:30)
+_NIGHT_END = 3 * 60 + 5       # 03:05 (post-close margin)
 RETENTION_MONTHS = 6
 MONTH_ABBR = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN",
               "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
@@ -115,6 +133,35 @@ def in_trading_session(now: Optional[datetime] = None) -> bool:
         return False
     minute = dt.hour * 60 + dt.minute
     return any(lo <= minute <= hi for lo, hi in _SESSION_WINDOWS)
+
+
+def _next_weekday(day) -> str:
+    """Roll a date forward to the next Mon-Fri trading day (YYYYMMDD)."""
+    from datetime import date, timedelta as _td
+    cur = day if isinstance(day, date) else datetime.strptime(str(day), "%Y%m%d").date()
+    while cur.weekday() >= 5:
+        cur += _td(days=1)
+    return cur.strftime("%Y%m%d")
+
+
+def in_night_session(now: Optional[datetime] = None) -> bool:
+    """HKEX T+1 futures session: ~22:30 HKT -> 03:00 next morning."""
+    dt = now or hkt_now()
+    minute = dt.hour * 60 + dt.minute
+    if _NIGHT_START <= minute <= 23 * 60 + 59:
+        return dt.weekday() <= 4          # Mon-Fri evening
+    if minute <= _NIGHT_END:
+        return 1 <= dt.weekday() <= 5     # Tue-Sat small hours belong to previous evening
+    return False
+
+
+def night_session_day(now: Optional[datetime] = None) -> str:
+    """Trading day a night bar BELONGS TO (evening bars -> next trading day)."""
+    dt = now or hkt_now()
+    day = dt.date()
+    if dt.hour >= 22:
+        day = day + timedelta(days=1)
+    return _next_weekday(day)
 
 
 def expiry_code(strike_time: str) -> str:
@@ -156,7 +203,7 @@ def option_catalog(ctx, max_expiries: int = 13,
     for r in monthly.itertuples():
         strike_time = str(r.strike_time)[:10]
         code = expiry_code(strike_time)
-        ret, chain = ctx.get_option_chain("HK.800000", start=strike_time, end=strike_time)
+        ret, chain = get_option_chain(ctx, "HK.800000", start=strike_time, end=strike_time)
         if ret != RET_OK or chain is None or chain.empty:
             continue
         for c in chain.itertuples():
@@ -191,6 +238,22 @@ def _quote_rows(ctx, codes: List[str], pause: float = 0.15, chunk: int = 200):
             yield part
         if pause and i + chunk < len(codes):
             time.sleep(pause)
+
+
+def ticker_pace(times: List[float], window: float = 30.0, max_calls: int = 9) -> float:
+    """Slide-window pacing for ``get_rt_ticker`` (~10 calls / 30s on OpenD).
+
+    The limit is account-wide; this in-process window keeps the 16:50 capture
+    from exhausting it in one burst (the app's refresh is the other consumer).
+    """
+    now = time.time()
+    times[:] = [t for t in times if t > now - window]
+    if len(times) >= max_calls:
+        time.sleep(max(0.05, float(times[0]) + window - now + 0.2))
+        now = time.time()
+        times[:] = [t for t in times if t > now - window]
+    times.append(time.time())
+    return times[-1]
 
 
 def _com(cp: str, a: float, b: float, x: float) -> str:
@@ -237,13 +300,25 @@ def capture_abx_day(day: Optional[str] = None, *, host: str = "127.0.0.1",
             codes = [code for code, vol in active if vol > 0][:max_contracts]
             if not codes:
                 codes = [code for code, _ in active][:max_contracts]
+            # ``get_rt_ticker`` refuses to run unless TICKER was subscribed
+            # first and is rate limited to ~10 calls / 30s.  The old code
+            # ignored subscribe()'s return value and fired every call back to
+            # back, which is why the 16:50 job kept reporting "no usable tick
+            # samples" even though LV2 ticker permission is available.
+            sub_notes: List[str] = []
             for i in range(0, len(codes), 100):
                 try:
-                    ctx.subscribe(codes[i:i + 100], [SubType.TICKER], subscribe_push=False)
-                except Exception:
-                    pass
-            stored = ticks = 0
+                    sret, smsg = ctx.subscribe(codes[i:i + 100], [SubType.TICKER],
+                                               subscribe_push=False)
+                    if sret != RET_OK:
+                        sub_notes.append(f"sub@{i}: {smsg}")
+                except Exception as exc:
+                    sub_notes.append(f"sub@{i}: {type(exc).__name__}")
+            stored = ticks = tried = 0
+            pace: List[float] = []
             for code in codes:
+                ticker_pace(pace)
+                tried += 1
                 try:
                     ret, tk = ctx.get_rt_ticker(code, num=num)
                 except Exception:
@@ -276,8 +351,12 @@ def capture_abx_day(day: Optional[str] = None, *, host: str = "127.0.0.1",
                 if stored % 20 == 0:
                     c.commit()
             result["rows"], result["ticks"] = stored, ticks
+            if sub_notes:
+                result["note"] = "; ".join(sub_notes[:2])
             if stored == 0:
-                result.update(status="empty", note="no usable tick samples (LV2 permission?)")
+                result.update(status="empty", note=(
+                    f"no usable tick samples (tried={tried}, sub_errors={len(sub_notes)}"
+                    + (": " + "; ".join(sub_notes[:2]) if sub_notes else "") + ")"))
             c.commit()
             return result
         finally:
@@ -366,6 +445,62 @@ def capture_intraday(now: Optional[datetime] = None, *, host: str = "127.0.0.1",
             c.close()
 
 
+def capture_night(now: Optional[datetime] = None, *, host: str = "127.0.0.1",
+                  port: int = 11111, force: bool = False, conn=None) -> Dict[str, Any]:
+    """One 5-min bar of the HSI FUTURES main-continuous price during T+1.
+
+    Deliberately does NOT touch ``futu_intraday_snapshot``: at night the spot
+    index and HSI options are closed, so re-using their stale quotes would
+    fabricate a flat "night session".  The futures price is kept separate,
+    tagged with the trading day it belongs to (evening -> next day).
+    """
+    dt = now or hkt_now()
+    ts = bar_ts(dt)
+    d = night_session_day(dt)
+    captured = dt.isoformat(timespec="seconds")
+    own = conn is None
+    c = conn or connect()
+    result = {"ts": ts, "d": d, "code": NIGHT_FUTURES_CODE, "last": 0.0,
+              "spot_ref": 0.0, "status": "ok", "note": "", "captured_at": captured}
+    if not force and not in_night_session(dt):
+        result.update(status="off_session")
+        if own:
+            c.close()
+        return result
+    try:
+        from futu import RET_OK
+        ctx = open_context(host, port)
+        try:
+            ret, snap = ctx.get_market_snapshot([NIGHT_FUTURES_CODE, "HK.800000"])
+            if ret != RET_OK or snap is None or snap.empty:
+                result.update(status="empty", note="OpenD returned no night quote")
+                return result
+            prices = {str(r.code): _f(r.last_price) for r in snap.itertuples()}
+            last = prices.get(NIGHT_FUTURES_CODE, 0.0)
+            if last <= 0:
+                result.update(status="empty", note="night futures last price unavailable")
+                return result
+            result["last"] = last
+            result["spot_ref"] = prices.get("HK.800000", 0.0)
+            c.execute(
+                "INSERT OR REPLACE INTO futu_night_snapshot "
+                "(ts,d,last,spot_ref,captured_at) VALUES (?,?,?,?,?)",
+                (ts, d, last, result["spot_ref"], captured),
+            )
+            cutoff = (dt - timedelta(days=RETENTION_MONTHS * 31)).strftime("%Y%m%d") + "0000"
+            c.execute("DELETE FROM futu_night_snapshot WHERE ts < ?", (cutoff,))
+            c.commit()
+            return result
+        finally:
+            ctx.close()
+    except Exception as exc:  # noqa: BLE001
+        result.update(status="unavailable", note=f"{type(exc).__name__}: {str(exc)[:180]}")
+        return result
+    finally:
+        if own:
+            c.close()
+
+
 def coverage(conn=None) -> Dict[str, Any]:
     own = conn is None
     c = conn or connect()
@@ -378,12 +513,23 @@ def coverage(conn=None) -> Dict[str, Any]:
             "SELECT COUNT(DISTINCT ts) bars, COUNT(*) rows, MIN(ts) first_ts, MAX(ts) last_ts "
             "FROM futu_intraday_snapshot"
         ).fetchone()
+        try:
+            n = c.execute(
+                "SELECT COUNT(*) bars, MIN(ts) first_ts, MAX(ts) last_ts, "
+                "COUNT(DISTINCT d) days FROM futu_night_snapshot"
+            ).fetchone()
+            night = {"night_bars": int(n["bars"] or 0), "night_days": int(n["days"] or 0),
+                     "night_first_ts": n["first_ts"], "night_last_ts": n["last_ts"]}
+        except Exception:  # noqa: BLE001 - table may not exist on an external conn
+            night = {"night_bars": 0, "night_days": 0,
+                     "night_first_ts": None, "night_last_ts": None}
         return {
             "abx_days": int(a["days"] or 0), "abx_rows": int(a["rows"] or 0),
             "abx_ticks": int(a["ticks"] or 0), "abx_first": a["first_day"],
             "abx_last": a["last_day"],
             "bars": int(b["bars"] or 0), "intraday_rows": int(b["rows"] or 0),
             "first_ts": b["first_ts"], "last_ts": b["last_ts"],
+            **night,
         }
     finally:
         if own:

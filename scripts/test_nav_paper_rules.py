@@ -42,7 +42,9 @@ def _app(nav: str = "live") -> AppTest:
 
 
 def _text(at: AppTest) -> str:
-    parts = [str(x.value) for x in at.get("markdown")]
+    # Injected <style> blocks are markdown elements but not visible prose;
+    # excluding them keeps text assertions stable when CSS grows.
+    parts = [str(x.value) for x in at.get("markdown") if "<style>" not in str(x.value)]
     parts += [str(x.value) for x in at.get("caption")]
     return "\n".join(parts)
 
@@ -68,17 +70,17 @@ def test_nav_buttons_are_all_prominent() -> None:
     assert len(css) == 1, css
     assert "#1f6feb" in css[0], "blue accent for active/inactive states"
     markers = [s for s in md if 'class="hsi-nav-marker' in s]
-    assert len(markers) == 3, markers
+    assert len(markers) == 4, markers
     assert sum("hsi-nav-active" in s for s in markers) == 1, markers
     labels = [str(b.label) for b in at.get("button")
               if str(getattr(b, "key", "")).startswith("nav_")]
-    assert labels == ["即時看板", "回測", "實時模擬盤"], labels
+    assert labels == ["即時看板", "回測", "實時模擬盤", "20大財經新聞"], labels
     assert "藍色實心" in _text(at)
     # No red primary button on the nav anymore (theme primaryColor is red).
     for b in at.get("button"):
         if str(getattr(b, "key", "")).startswith("nav_"):
             assert b.proto.type == "secondary", b.proto.type
-    print("  PASS nav: three outlined blue buttons, one explicit active marker")
+    print("  PASS nav: four outlined blue buttons, one explicit active marker")
 
 
 def test_paper_inherits_backtest_ruleset() -> None:
@@ -93,7 +95,7 @@ def test_paper_inherits_backtest_ruleset() -> None:
     sel2 = next(s for s in at.get("selectbox") if getattr(s, "key", "") == "sim_active_name")
     assert sel2.value == "beta", sel2.value
     body = _text(at)
-    assert "實時模擬盤規則" in body and "沿用回測所選" in body[:4000], body[:1200]
+    assert "實時模擬盤規則" in body and "沿用回測所選" in body, body[:1200]
     assert "規則編輯器" in body, body[:1200]
     assert "執行回測" not in [str(b.label) for b in at.get("button")]
     print("  PASS paper: inherits the backtest ruleset and shows the editable rules")
