@@ -29,8 +29,11 @@ version is deliberately conservative:
   (real keyboard / paste) input event. Those elements are never replayed.
   Autofill is silent, so an autofilled element is never in that set.
 * No tracker manipulation, no forced replay when React already agrees with
-  the DOM, no repeated attempts: one replay per element per iframe, plus a
-  2s parent-window throttle.
+  the DOM: one replay per element per iframe, plus a **per-element** replay
+  log on the parent window (at most 2, >=300ms apart). The throttle must be
+  per element: the reset-password dialog has two password fields, and a
+  global throttle used to sync only the first one, so the backend saw
+  ``new != new2`` and reported "passwords do not match".
 * ``HSI_DISABLE_AUTOFILL_SYNC`` turns the bridge off entirely.
 
 The Python side (``account_ui`` / ``admin_ui``) covers the remaining race:
@@ -49,10 +52,12 @@ _SYNC_JS = """<script>
   if (!desc || !desc.set) return;
   var Ev = p.Event;
   var done = new WeakSet();
-  var LAST = '__hsiAutofillSyncAt';
+  var LOG = '__hsiAutofillReplayLog';
   var TYPED = '__hsiAutofillTypedElements';
   if (!p[TYPED]) p[TYPED] = new WeakSet();
+  if (!p[LOG]) p[LOG] = new WeakMap();
   var typed = p[TYPED];
+  var log = p[LOG];
 
   // One capture-phase listener: real user input marks that element as
   // off-limits. Synthetic events dispatched below have isTrusted=false.
@@ -77,9 +82,13 @@ _SYNC_JS = """<script>
     var stale = tracker ? (tracker.getValue() !== el.value) : autofilled(el);
     if (!stale) return;
     var now = Date.now();
-    if (p[LAST] && now - p[LAST] < 2000) return;   // cross-iframe throttle
+    // Per-element, not global: several password fields can appear in one
+    // screen (login + confirm, reset + confirm). A global throttle would
+    // starve every field after the first one.
+    var rec = log.get(el);
+    if (rec && (rec.n >= 2 || now - rec.t < 300)) return;
     done.add(el);                                   // one shot per element
-    p[LAST] = now;
+    log.set(el, { t: now, n: rec ? rec.n + 1 : 1 });
     try {
       // The prototype setter bypasses React's instance-level value tracker,
       // so dispatching 'input' makes React report a real change (onChange).

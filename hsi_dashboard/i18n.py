@@ -736,6 +736,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "acct_reset_new": "新密碼（至少 8 位）",
         "acct_reset_confirm": "確認新密碼",
         "acct_reset_submit": "設定新密碼",
+        "acct_reset_autofill_hint": "確認密碼還沒被程式讀到（不是兩次輸入不一樣）。請再按一次「設定新密碼」，或重新輸入確認密碼。",
         "acct_reset_done": "密碼已重設，並已自動登入；其他裝置的舊登入已失效。",
         "acct_reset_invalid": "此重設連結無效或已過期，請重新申請。",
         # Administrator console (gear → sign-in → user management)
@@ -1765,6 +1766,7 @@ Sidebar shows a **sample face (Life at noon slot)**; your real chart rotates —
         "acct_reset_new": "New password (min 8 chars)",
         "acct_reset_confirm": "Confirm new password",
         "acct_reset_submit": "Set new password",
+        "acct_reset_autofill_hint": "The confirmation field hasn't been read by the app yet (the two entries are not actually different). Press Set new password once more, or retype the confirmation.",
         "acct_reset_done": "Password reset and you are signed in; other sessions were invalidated.",
         "acct_reset_invalid": "This reset link is invalid or expired. Please request a new one.",
         "acct_err_wrong_old_password": "Current password is incorrect.",

@@ -69,8 +69,13 @@ def test_bridge_contract() -> None:
     check('input[type="password"]' in js, "targets password inputs")
     check("setInterval(scan, 200)" in js, "polls for late autofill")
     check(":-webkit-autofill" in js, "has a fallback autofill detector")
-    check("new WeakSet()" in js and "__hsiAutofillSyncAt" in js,
-          "one-shot + cross-iframe throttle prevent rerun storms")
+    check("new WeakSet()" in js and "__hsiAutofillReplayLog" in js
+          and "new WeakMap()" in js,
+          "one-shot + per-element replay log prevent rerun storms")
+    check("log.get(el)" in js and "rec.n >= 2" in js and "now - rec.t < 300" in js,
+          "throttle is bounded per element, not global")
+    check("__hsiAutofillSyncAt" not in js and "p[LAST]" not in js,
+          "no global throttle that would starve a second password field")
     check("e.isTrusted" in js and "__hsiAutofillTypedElements" in js,
           "real keyboard/paste input marks an element as off-limits")
     check("typed.has(el)" in js, "manually edited fields are never replayed")
@@ -79,7 +84,24 @@ def test_bridge_contract() -> None:
     check('aria-label*="密碼"' in js, "covers the shown-password text field in the account dialog")
     src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
     check("render_autofill_sync()" in src, "main() renders one bridge for the whole app")
-    print("  PASS autofill bridge contract (16 checks)")
+    print("  PASS autofill bridge contract (19 checks)")
+
+
+def test_reset_dialog_two_password_fields() -> None:
+    """The reset dialog has two password inputs that both need the bridge."""
+    src = open(os.path.join(ROOT, "hsi_dashboard", "account_ui.py"), encoding="utf-8").read()
+    check(src.count('key="acct_reset_new"') == 1
+          and src.count('key="acct_reset_new2"') == 1,
+          "reset dialog renders exactly two password fields")
+    check("(not new) != (not new2)" in src,
+          "one empty field is treated as a sync race, not a mismatch")
+    check("acct_reset_autofill_hint" in src,
+          "mismatch message is replaced by an actionable hint for that case")
+    for lang, needle in (("zh-Hant", "確認密碼還沒被程式讀到"),
+                         ("en", "hasn't been read by the app")):
+        check(needle in _MESSAGES[lang]["acct_reset_autofill_hint"],
+              f"{lang} reset-dialog autofill hint present")
+    print("  PASS reset dialog two-field sync (6 checks)")
 
 
 def test_automatic_retry_contract() -> None:
@@ -158,6 +180,7 @@ def test_normal_password_still_works() -> None:
 def main() -> None:
     store.init_db()
     test_bridge_contract()
+    test_reset_dialog_two_password_fields()
     test_automatic_retry_contract()
     test_retry_completes_admin_sign_in()
     test_hint_messages()

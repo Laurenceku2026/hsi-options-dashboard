@@ -404,7 +404,13 @@ def _open_reset_password_dialog(token: str) -> None:
             use_container_width=True, key="acct_reset_submit",
         ):
             if new != new2:
-                slot.error(t("acct_change_pw_mismatch"))
+                # Password managers silently fill BOTH "new password" fields.
+                # The sync bridge can deliver the second one a beat later, so
+                # one empty field is a sync race, not an actual mismatch.
+                if (not new) != (not new2):
+                    slot.warning(t("acct_reset_autofill_hint"))
+                else:
+                    slot.error(t("acct_change_pw_mismatch"))
                 return
             ok, reason = store.redeem_password_reset(token, new or "")
             if not ok:
